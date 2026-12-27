@@ -147,6 +147,11 @@ fun PhotoEditorScreen(
     var orientation by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var adjusting by rememberSaveable { mutableStateOf(Adjustment.Exposure) }
     var mixing by rememberSaveable { mutableStateOf(false) }
+    var grading by rememberSaveable { mutableStateOf(false) }
+    var gradeZone by rememberSaveable { mutableStateOf(com.subhashh.lumen.data.edit.GradeZone.Shadows) }
+    var markupTool by rememberSaveable { mutableStateOf(com.subhashh.lumen.data.edit.MarkupTool.Pen) }
+    var markupColor by rememberSaveable { mutableStateOf(com.subhashh.lumen.data.edit.MarkupStroke.DefaultColor) }
+    var markupSize by rememberSaveable { mutableStateOf(0.018f) }
     var comparing by remember { mutableStateOf(false) }
     var band by rememberSaveable { mutableStateOf(ColorBand.Red) }
     var mixerChannel by rememberSaveable { mutableStateOf(MixerChannel.Hue) }
@@ -437,15 +442,33 @@ fun PhotoEditorScreen(
             onTool = { picked ->
                 tool = picked
                 mixing = false
+                grading = false
                 feathering = false
                 picked.adjustments.firstOrNull()?.let { if (adjusting !in picked.adjustments) adjusting = it }
             },
             onAdjusting = {
                 adjusting = it
                 mixing = false
+                grading = false
                 feathering = false
             },
-            onMixing = { mixing = true },
+            onMixing = { mixing = true; grading = false },
+            grading = grading,
+            gradeZone = gradeZone,
+            onGrading = { grading = true; mixing = false; feathering = false },
+            onGradeZone = { gradeZone = it },
+            markupTool = markupTool,
+            markupColor = markupColor,
+            markupSize = markupSize,
+            onMarkupTool = { markupTool = it },
+            onMarkupColor = { markupColor = it },
+            onMarkupSize = { markupSize = it },
+            onUndoMarkup = {
+                if (edit.markup.isNotEmpty()) change(edit.copy(markup = edit.markup.dropLast(1)), false)
+            },
+            onClearMarkup = {
+                if (edit.markup.isNotEmpty()) change(edit.copy(markup = emptyList()), false)
+            },
             onBand = { band = it },
             onMixerChannel = { mixerChannel = it },
             onCurveChannel = { curveChannel = it },
@@ -602,6 +625,12 @@ fun PhotoEditorScreen(
                 onTextMoved = { index, moved ->
                     if (index in edit.texts.indices) change(edit.copy(texts = edit.texts.toMutableList().also { it[index] = moved }), true)
                 },
+                markupTool = if (tool == EditorTool.Markup) markupTool else null,
+                markupColor = markupColor,
+                markupSize = markupSize,
+                onMarkupStroke = { stroke ->
+                    change(edit.copy(markup = (edit.markup + stroke).take(com.subhashh.lumen.data.edit.MarkupStroke.Max)), false)
+                },
             )
         }
         androidx.compose.runtime.CompositionLocalProvider(LocalEditorLooks provides looks) {
@@ -689,9 +718,18 @@ private fun EditPreview(
     onSelectText: (Int?) -> Unit = {},
     onEditText: (Int) -> Unit = {},
     onTextMoved: (Int, com.subhashh.lumen.data.edit.TextOverlay) -> Unit = { _, _ -> },
+    markupTool: com.subhashh.lumen.data.edit.MarkupTool? = null,
+    markupColor: Int = com.subhashh.lumen.data.edit.MarkupStroke.DefaultColor,
+    markupSize: Float = 0.018f,
+    onMarkupStroke: (com.subhashh.lumen.data.edit.MarkupStroke) -> Unit = {},
 ) {
     // Holding the photo (outside Crop) shows the original until the finger lifts.
     var comparing by remember { mutableStateOf(false) }
+    var activeStroke by remember { mutableStateOf<com.subhashh.lumen.data.edit.MarkupStroke?>(null) }
+    val currentMarkupTool by rememberUpdatedState(markupTool)
+    val currentMarkupColor by rememberUpdatedState(markupColor)
+    val currentMarkupSize by rememberUpdatedState(markupSize)
+    val currentOnMarkupStroke by rememberUpdatedState(onMarkupStroke)
     if (cropping && comparing) comparing = false
     val showOriginal = comparing || (forceOriginal && !cropping)
     val shown = if (showOriginal) PhotoEdit() else edit
@@ -834,6 +872,35 @@ private fun EditPreview(
                         // Text: a tap chooses a text, or edits the one already chosen; one finger
                         // moves it, two size and turn it (anywhere, once one is chosen).
                         val out = outOnScreen[0]
+                        val drawingTool = currentMarkupTool
+                        if (drawingTool != null && out != null) {
+                            down.consume()
+                            fun norm(o: Offset) = ((o.x - out.left) / out.width).coerceIn(0f, 1f) to ((o.y - out.top) / out.height).coerceIn(0f, 1f)
+                            val points = mutableListOf(norm(down.position))
+                            var current = com.subhashh.lumen.data.edit.MarkupStroke(
+                                tool = drawingTool,
+                                points = points.toList(),
+                                size = currentMarkupSize,
+                                color = currentMarkupColor,
+                            )
+                            activeStroke = current
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                val pt = norm(change.position)
+                                val last = points.last()
+                                if (kotlin.math.hypot(pt.first - last.first, pt.second - last.second) > 0.002f) {
+                                    points.add(pt)
+                                    current = current.copy(points = points.toList())
+                                    activeStroke = current
+                                }
+                                change.consume()
+                            }
+                            activeStroke = null
+                            currentOnMarkupStroke(current)
+                            return@awaitEachGesture
+                        }
                         if (currentTextTool && out != null) {
                             down.consume()
                             val texts = currentEdit.texts
@@ -1070,11 +1137,22 @@ private fun EditPreview(
                     drawRedactOutlines(found, edit, toScreen, drawing)
                 }
             }
-            // Text over the saved picture's place (Fit's canvas, or the photo).
+            // Freehand markup, then text over the saved picture's place (Fit's canvas, or the photo).
             val out = if (fit != null) zoomed(fittedCanvas) else box
             outOnScreen[0] = if (cropping) null else out
+            val previewStrokes = if (activeStroke != null) shown.markup + activeStroke!! else shown.markup
+            if (!cropping && previewStrokes.isNotEmpty()) {
+                drawIntoCanvas { canvas ->
+                    com.subhashh.lumen.data.edit.MarkupRenderer.draw(
+                        canvas.nativeCanvas,
+                        previewStrokes,
+                        android.graphics.RectF(out.left, out.top, out.right, out.bottom),
+                        backdrop = null,
+                    )
+                }
+            }
             if (!cropping) drawTexts(context, shown.texts, out, hiddenText, if (showOriginal) null else selectedText, textGuides)
-            if (cropping) drawCropBox(box, cropBox(box, edit.crop), grid = dragging)
+            if (cropping) drawCropBox(box, cropBox(box, edit.crop), grid = dragging, outline = edit.cropOutline)
         }
         if (showOriginal) {
             Text(
@@ -1155,7 +1233,12 @@ private fun handleAt(at: Offset, box: Rect, reach: Float): CropHandle? {
 }
 
 /** Everything outside the box dimmed, a thin border, thick corners, and thirds lines while it moves. */
-private fun DrawScope.drawCropBox(frame: Rect, box: Rect, grid: Boolean) {
+private fun DrawScope.drawCropBox(
+    frame: Rect,
+    box: Rect,
+    grid: Boolean,
+    outline: com.subhashh.lumen.data.edit.CropOutline = com.subhashh.lumen.data.edit.CropOutline.Rectangle,
+) {
     val dim = Color.Black.copy(alpha = 0.6f)
     drawRect(dim, Offset(frame.left, frame.top), Size(frame.width, box.top - frame.top))
     drawRect(dim, Offset(frame.left, box.bottom), Size(frame.width, frame.bottom - box.bottom))
@@ -1171,6 +1254,15 @@ private fun DrawScope.drawCropBox(frame: Rect, box: Rect, grid: Boolean) {
         }
     }
     drawRect(Color.White, box.topLeft, box.size, style = Stroke(1.5.dp.toPx()))
+    when (outline) {
+        com.subhashh.lumen.data.edit.CropOutline.Circle ->
+            drawOval(Color.White.copy(alpha = 0.85f), box.topLeft, box.size, style = Stroke(1.5.dp.toPx()))
+        com.subhashh.lumen.data.edit.CropOutline.RoundedSquare -> {
+            val r = min(box.width, box.height) * com.subhashh.lumen.data.edit.CropOutline.RoundedCornerFraction
+            drawRoundRect(Color.White.copy(alpha = 0.85f), box.topLeft, box.size, androidx.compose.ui.geometry.CornerRadius(r), style = Stroke(1.5.dp.toPx()))
+        }
+        com.subhashh.lumen.data.edit.CropOutline.Rectangle -> Unit
+    }
     val arm = min(22.dp.toPx(), min(box.width, box.height) / 3f)
     val thick = 4.dp.toPx()
     for ((corner, dx, dy) in listOf(
@@ -1182,18 +1274,41 @@ private fun DrawScope.drawCropBox(frame: Rect, box: Rect, grid: Boolean) {
     }
 }
 
-/** Turn and flip, the shapes, and the straighten slider. */
+private enum class CropSliderMode { Straighten, Vertical, Horizontal }
+
+/** Turn and flip, the shapes, shaped outline, and the straighten/perspective slider. */
 @Composable
 internal fun CropPanel(
     edit: PhotoEdit,
     shape: CropShape,
     tall: Boolean,
     onEdit: (PhotoEdit) -> Unit,
-    /** The straighten slider: many small changes in a row. */
+    /** The straighten / perspective slider: many small changes in a row. */
     onSlide: (PhotoEdit) -> Unit,
     onShape: (CropShape) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    var mode by rememberSaveable { mutableStateOf(CropSliderMode.Straighten) }
+    val sliderValue = when (mode) {
+        CropSliderMode.Straighten -> edit.straighten
+        CropSliderMode.Vertical -> edit.verticalPerspective
+        CropSliderMode.Horizontal -> edit.horizontalPerspective
+    }
+    val sliderMin = if (mode == CropSliderMode.Straighten) -PhotoEdit.MaxStraighten else -1f
+    val sliderMax = if (mode == CropSliderMode.Straighten) PhotoEdit.MaxStraighten else 1f
+    val valueText = if (mode == CropSliderMode.Straighten) {
+        stringResource(R.string.editor_degrees, edit.straighten.roundToInt())
+    } else {
+        shownValue(sliderValue)
+    }
+    val onSliderChange: (Float) -> Unit = { v ->
+        when (mode) {
+            CropSliderMode.Straighten -> onSlide(edit.copy(straighten = v))
+            CropSliderMode.Vertical -> onSlide(edit.copy(verticalPerspective = v))
+            CropSliderMode.Horizontal -> onSlide(edit.copy(horizontalPerspective = v))
+        }
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1201,25 +1316,35 @@ internal fun CropPanel(
         ) {
             EditorIconButton(LumenIcons.RotateLeft, stringResource(R.string.editor_rotate), onClick = { onEdit(edit.rotatedLeft()) })
             EditorIconButton(LumenIcons.Flip, stringResource(R.string.editor_flip), onClick = { onEdit(edit.flippedHorizontally()) })
+            EditorIconButton(LumenIcons.Flip, stringResource(R.string.editor_flip_vertical), onClick = { onEdit(edit.flippedVertically()) }, iconRotation = 90f)
             Spacer(Modifier.width(4.dp))
             for (option in CropShape.entries) {
                 EditorChip(shapeLabel(option, tall), selected = option == shape, onClick = { onShape(option) }, icon = EditorIcons.shape(option, tall))
             }
         }
+        CropOutlineRow(edit.cropOutline, { onEdit(edit.copy(cropOutline = it)) })
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            EditorChip(stringResource(R.string.editor_straighten), selected = mode == CropSliderMode.Straighten, onClick = { mode = CropSliderMode.Straighten })
+            EditorChip(stringResource(R.string.editor_perspective_vertical), selected = mode == CropSliderMode.Vertical, onClick = { mode = CropSliderMode.Vertical })
+            EditorChip(stringResource(R.string.editor_perspective_horizontal), selected = mode == CropSliderMode.Horizontal, onClick = { mode = CropSliderMode.Horizontal })
+        }
         if (LocalEditorBackdrop.current != null && !Lumen.material) {
-            // Liquid Glass: Straighten on the same ruler as the other sliders, its angle above it.
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    stringResource(R.string.editor_degrees, edit.straighten.roundToInt()),
-                    color = if (edit.straighten == 0f) Color.White.copy(alpha = 0.6f) else EditorAccent,
+                    valueText,
+                    color = if (sliderValue == 0f) Color.White.copy(alpha = 0.6f) else EditorAccent,
                     fontSize = 15.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                 )
                 Ruler(
-                    value = edit.straighten,
-                    min = -PhotoEdit.MaxStraighten,
-                    max = PhotoEdit.MaxStraighten,
-                    onChange = { onSlide(edit.copy(straighten = it)) },
+                    value = sliderValue,
+                    min = sliderMin,
+                    max = sliderMax,
+                    onChange = onSliderChange,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
@@ -1227,15 +1352,14 @@ internal fun CropPanel(
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             EditorSlider(
-                value = edit.straighten,
-                onValueChange = { onSlide(edit.copy(straighten = it)) },
-                min = -PhotoEdit.MaxStraighten,
-                max = PhotoEdit.MaxStraighten,
+                value = sliderValue,
+                onValueChange = onSliderChange,
+                min = sliderMin,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                stringResource(R.string.editor_degrees, edit.straighten.roundToInt()),
-                color = if (edit.straighten == 0f) Color.White.copy(alpha = 0.6f) else EditorAccent,
+                valueText,
+                color = if (sliderValue == 0f) Color.White.copy(alpha = 0.6f) else EditorAccent,
                 fontSize = 14.sp,
                 modifier = Modifier.width(48.dp).padding(start = 10.dp),
             )
@@ -1259,11 +1383,21 @@ private fun filterLabel(filter: PhotoFilter): Int = when (filter) {
     PhotoFilter.Vivid -> R.string.editor_filter_vivid
     PhotoFilter.VividWarm -> R.string.editor_filter_vivid_warm
     PhotoFilter.VividCool -> R.string.editor_filter_vivid_cool
+    PhotoFilter.Pastel -> R.string.editor_filter_pastel
+    PhotoFilter.Chrome -> R.string.editor_filter_chrome
     PhotoFilter.Dramatic -> R.string.editor_filter_dramatic
     PhotoFilter.Film -> R.string.editor_filter_film
     PhotoFilter.Portrait -> R.string.editor_filter_portrait
     PhotoFilter.Cinema -> R.string.editor_filter_cinema
+    PhotoFilter.TealOrange -> R.string.editor_filter_teal_orange
+    PhotoFilter.BlueHour -> R.string.editor_filter_blue_hour
+    PhotoFilter.Desert -> R.string.editor_filter_desert
+    PhotoFilter.Forest -> R.string.editor_filter_forest
+    PhotoFilter.Rose -> R.string.editor_filter_rose
+    PhotoFilter.Vintage -> R.string.editor_filter_vintage
     PhotoFilter.Fade -> R.string.editor_filter_fade
+    PhotoFilter.Matte -> R.string.editor_filter_matte
+    PhotoFilter.Bleach -> R.string.editor_filter_bleach
     PhotoFilter.Golden -> R.string.editor_filter_golden
     PhotoFilter.Mono -> R.string.editor_filter_mono
     PhotoFilter.Noir -> R.string.editor_filter_noir

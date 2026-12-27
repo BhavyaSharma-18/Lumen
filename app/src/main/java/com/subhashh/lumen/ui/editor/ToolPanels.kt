@@ -329,11 +329,14 @@ internal fun EditorUi.dials(): List<Dial> = buildList {
         add(
             Dial(
                 EditorIcons.of(adjustment), stringResource(adjustmentLabel(adjustment)), level(adjustment),
-                selected = !mixing && !feathering && adjustment == adjusting, onClick = { onAdjusting(adjustment) },
+                selected = !mixing && !grading && !feathering && adjustment == adjusting, onClick = { onAdjusting(adjustment) },
             ),
         )
     }
-    if (tool == EditorTool.Colour) add(Dial(EditorIcons.Mixer, stringResource(R.string.editor_group_mixer), null, mixing, onMixing))
+    if (tool == EditorTool.Colour) {
+        add(Dial(EditorIcons.Mixer, stringResource(R.string.editor_group_mixer), null, mixing, onMixing))
+        add(Dial(EditorIcons.Grade, stringResource(R.string.editor_colour_grade), if (edit.colorGrade.isNeutral) 0f else 1f, grading, onGrading))
+    }
     (openMask()?.area as? com.subhashh.lumen.data.edit.MaskArea.Radial)?.let { radial ->
         add(Dial(EditorIcons.Feather, stringResource(R.string.editor_mask_feather), radial.feather, feathering, onFeathering))
     }
@@ -343,9 +346,10 @@ internal fun EditorUi.dials(): List<Dial> = buildList {
 @Composable
 internal fun EditorUi.currentName(): String = when {
     feather() != null -> stringResource(R.string.editor_mask_feather)
+    grading -> stringResource(R.string.editor_colour_grade)
     mixing -> stringResource(bandLabel(band)) + " · " + stringResource(mixerLabel(mixerChannel))
     else -> stringResource(adjustmentLabel(adjusting))
 }
 
 /** The slider's lowest value for what's pointed at. */
-internal fun EditorUi.currentMin(): Float = if (feather() != null) 0f else if (mixing) -1f else adjusting.min
+internal fun EditorUi.currentMin(): Float = if (feather() != null) 0f else if (mixing || grading) -1f else adjusting.min

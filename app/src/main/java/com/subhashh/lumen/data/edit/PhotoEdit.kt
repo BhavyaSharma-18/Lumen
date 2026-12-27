@@ -41,8 +41,24 @@ data class PhotoEdit(
     val redactions: List<Redaction> = emptyList(),
     /** Text over the finished picture, at most [TextOverlay.Max]. */
     val texts: List<TextOverlay> = emptyList(),
+    /** Vertical keystone tilt, -1 to 1. */
+    val verticalPerspective: Float = 0f,
+    /** Horizontal keystone tilt, -1 to 1. */
+    val horizontalPerspective: Float = 0f,
+    /** Outline the finished crop is clipped to (Circle / RoundedSquare add transparency). */
+    val cropOutline: CropOutline = CropOutline.Rectangle,
+    /** Radial or linear tilt-shift / lens blur. */
+    val lensBlur: LensBlur = LensBlur(),
+    /** Colour of the inset Effects border (ARGB). */
+    val borderColor: Int = DefaultBorderColor,
+    /** 3-way colour grading wheels (Shadows, Midtones, Highlights). */
+    val colorGrade: ColorGrade = ColorGrade(),
+    /** Freehand markup brush strokes (Pen, Highlighter, Blur, Mosaic). */
+    val markup: List<MarkupStroke> = emptyList(),
 ) {
     val isRedacted: Boolean get() = redactions.isNotEmpty()
+    val hasTransparency: Boolean get() = cropOutline != CropOutline.Rectangle
+    val hasPerspective: Boolean get() = verticalPerspective != 0f || horizontalPerspective != 0f
 
     val isUnchanged: Boolean get() = this == PhotoEdit()
 
@@ -80,8 +96,12 @@ data class PhotoEdit(
         flipped = !flipped,
         quarterTurns = (4 - quarterTurns) % 4,
         straighten = -straighten,
+        horizontalPerspective = -horizontalPerspective,
         crop = CropRect(1f - crop.right, crop.top, 1f - crop.left, crop.bottom),
     )
+
+    /** What is on screen, mirrored top to bottom (a horizontal flip and half a turn). */
+    fun flippedVertically(): PhotoEdit = flippedHorizontally().rotatedLeft().rotatedLeft()
 
     /** How much straightening zooms in, for a turned photo [width] by [height]. 1 when level. */
     fun straightenScale(width: Float, height: Float): Float {
@@ -123,12 +143,15 @@ data class PhotoEdit(
      * Only the colours: no turn, flip, straightening, crop or masks (for presets and pasting onto
      * other photos; a preset tapped on keeps the photo's own masks).
      */
-    fun colorsOnly(): PhotoEdit = PhotoEdit(adjustments = adjustments, filter = filter, filterStrength = filterStrength, mixer = mixer, curves = curves)
+    fun colorsOnly(): PhotoEdit = PhotoEdit(
+        adjustments = adjustments, filter = filter, filterStrength = filterStrength,
+        mixer = mixer, curves = curves, colorGrade = colorGrade,
+    )
 
     /** [other]'s colours on this edit's geometry. */
     fun withColorsOf(other: PhotoEdit): PhotoEdit = copy(
         adjustments = other.adjustments, filter = other.filter, filterStrength = other.filterStrength,
-        mixer = other.mixer, curves = other.curves,
+        mixer = other.mixer, curves = other.curves, colorGrade = other.colorGrade,
     )
 
     /**
@@ -136,7 +159,7 @@ data class PhotoEdit(
      * switched, font size changed). [decode] reads it back.
      */
     fun encode(): String = listOf(
-        "7",
+        "8",
         quarterTurns.toString(),
         if (flipped) "1" else "0",
         straighten.toString(),
@@ -150,17 +173,25 @@ data class PhotoEdit(
         masks.joinToString("/") { it.encode() },
         redactions.joinToString("/") { it.encode() },
         texts.joinToString("/") { it.encode() },
+        "$verticalPerspective,$horizontalPerspective",
+        cropOutline.name,
+        lensBlur.encode(),
+        borderColor.toString(),
+        colorGrade.encode(),
+        markup.joinToString("/") { it.encode() },
     ).joinToString("|")
 
     companion object {
         const val MaxStraighten = 45f
+        const val DefaultBorderColor: Int = -1 // Opaque white
 
-        /** An edit from [encode] (this version or the first); null if [text] isn't one. */
+        /** An edit from [encode] (this version or earlier); null if [text] isn't one. */
         fun decode(text: String): PhotoEdit? = runCatching {
             val parts = text.split("|")
-            val known = (parts.size == 7 && parts[0] == "1") || (parts.size == 9 && parts[0] == "2") || (parts.size == 10 && parts[0] == "3") || (parts.size == 11 && parts[0] == "4") || (parts.size == 12 && parts[0] == "5") || (parts.size == 13 && parts[0] == "6") || (parts.size == 14 && parts[0] == "7")
+            val known = (parts.size == 7 && parts[0] == "1") || (parts.size == 9 && parts[0] == "2") || (parts.size == 10 && parts[0] == "3") || (parts.size == 11 && parts[0] == "4") || (parts.size == 12 && parts[0] == "5") || (parts.size == 13 && parts[0] == "6") || (parts.size == 14 && parts[0] == "7") || (parts.size == 20 && parts[0] == "8")
             if (!known) return null
             val crop = parts[4].split(",").map { it.toFloat() }
+            val persp = if (parts.size >= 15 && parts[14].isNotEmpty()) parts[14].split(",").map { it.toFloat() } else null
             PhotoEdit(
                 quarterTurns = parts[1].toInt().mod(4),
                 flipped = parts[2] == "1",
@@ -189,6 +220,13 @@ data class PhotoEdit(
                         CurvePoint(x, y)
                     }.sortedBy { it.x }
                 },
+                verticalPerspective = persp?.getOrNull(0)?.coerceIn(-1f, 1f) ?: 0f,
+                horizontalPerspective = persp?.getOrNull(1)?.coerceIn(-1f, 1f) ?: 0f,
+                cropOutline = if (parts.size >= 16) CropOutline.named(parts[15]) else CropOutline.Rectangle,
+                lensBlur = if (parts.size >= 17) LensBlur.decode(parts[16]) ?: LensBlur() else LensBlur(),
+                borderColor = if (parts.size >= 18) parts[17].toIntOrNull() ?: DefaultBorderColor else DefaultBorderColor,
+                colorGrade = if (parts.size >= 19) ColorGrade.decode(parts[18]) ?: ColorGrade() else ColorGrade(),
+                markup = if (parts.size >= 20 && parts[19].isNotEmpty()) parts[19].split("/").mapNotNull(MarkupStroke::decode).take(MarkupStroke.Max) else emptyList(),
             )
         }.getOrNull()
 
@@ -268,6 +306,7 @@ enum class Adjustment(val min: Float = -1f, /** Part of [PhotoEdit.colorMatrix];
     Clarity, Texture, Sharpen(min = 0f), NoiseReduction(min = 0f),
     // Effects
     Vignette(min = 0f), Grain(min = 0f), GrainSize(min = 0f),
+    Posterize(min = 0f), Edges(min = 0f), Border(min = 0f),
 }
 
 /** The sliders grouped as the editor shows them, in order. */
@@ -275,7 +314,7 @@ enum class AdjustGroup(val adjustments: List<Adjustment>) {
     Light(listOf(Adjustment.Exposure, Adjustment.Brilliance, Adjustment.Highlights, Adjustment.Shadows, Adjustment.Contrast, Adjustment.Whites, Adjustment.Blacks)),
     Colour(listOf(Adjustment.Warmth, Adjustment.Tint, Adjustment.Vibrance, Adjustment.Saturation)),
     Detail(listOf(Adjustment.Clarity, Adjustment.Texture, Adjustment.Sharpen, Adjustment.NoiseReduction)),
-    Effects(listOf(Adjustment.Vignette, Adjustment.Grain, Adjustment.GrainSize)),
+    Effects(listOf(Adjustment.Vignette, Adjustment.Grain, Adjustment.GrainSize, Adjustment.Posterize, Adjustment.Edges, Adjustment.Border)),
 }
 
 /** The Colour Mixer's bands, by the hue they centre on (degrees). */
@@ -295,7 +334,8 @@ data class CurvePoint(val x: Float, val y: Float)
 
 /** One-tap looks: each a colour table ([Looks]) applied last, at [PhotoEdit.filterStrength]. */
 enum class PhotoFilter {
-    None, Vivid, VividWarm, VividCool, Dramatic, Film, Portrait, Cinema, Fade, Golden, Mono, Noir, Sepia;
+    None, Vivid, VividWarm, VividCool, Pastel, Chrome, Dramatic, Film, Portrait, Cinema, TealOrange,
+    BlueHour, Desert, Forest, Rose, Vintage, Fade, Matte, Bleach, Golden, Mono, Noir, Sepia;
 
     companion object {
         /** A filter by its saved name; the first editor's Warm and Cool open as their nearest. */

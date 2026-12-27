@@ -197,6 +197,9 @@ internal fun adjustmentLabel(adjustment: Adjustment): Int = when (adjustment) {
     Adjustment.Vignette -> R.string.editor_vignette
     Adjustment.Grain -> R.string.editor_grain
     Adjustment.GrainSize -> R.string.editor_grain_size
+    Adjustment.Posterize -> R.string.editor_posterize
+    Adjustment.Edges -> R.string.editor_edges
+    Adjustment.Border -> R.string.editor_border
 }
 
 @StringRes

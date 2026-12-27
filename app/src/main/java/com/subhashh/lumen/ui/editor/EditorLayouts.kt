@@ -125,6 +125,7 @@ private fun PhoneGlassTool(ui: EditorUi, backdrop: Backdrop) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         when (ui.tool) {
             EditorTool.Crop, EditorTool.Fit -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { FrameTool(ui) }
+            EditorTool.Markup -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { MarkupPanel(ui) }
             EditorTool.Redact -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { RedactPanel(ui) }
             EditorTool.Text -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { TextPanel(ui) }
             EditorTool.Filters -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { FilterPanel(ui.bitmap, ui.edit, ui.change) }
@@ -144,13 +145,28 @@ private fun PhoneGlassTool(ui: EditorUi, backdrop: Backdrop) {
                     ui.currentName().uppercase(), color = Color.White.copy(alpha = 0.72f),
                     fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
                 )
-                Text(shownValue(value), color = if (value != 0f) EditorAccent else Color.White.copy(alpha = 0.6f), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                if (!ui.grading) {
+                    Text(shownValue(value), color = if (value != 0f) EditorAccent else Color.White.copy(alpha = 0.6f), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+                }
                 if (ui.mixing) {
                     SwatchRow(ui.band, ui.onBand, Modifier.padding(horizontal = 24.dp).padding(top = 10.dp))
                     Box(Modifier.padding(top = 8.dp)) { MixerChips(ui) }
                 }
+                if (ui.grading) {
+                    ColorGradePanel(
+                        grade = ui.edit.colorGrade,
+                        zone = ui.gradeZone,
+                        onZone = ui.onGradeZone,
+                        onChange = { next, continuous -> ui.change(ui.edit.copy(colorGrade = next), continuous) },
+                    )
+                }
                 DialRow(ui.dials(), backdrop, Modifier.padding(top = 10.dp))
-                Ruler(value, ui.currentMin(), 1f, { ui.setCurrent(it) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                if (!ui.grading) {
+                    Ruler(value, ui.currentMin(), 1f, { ui.setCurrent(it) }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+                if (ui.tool == EditorTool.Effects) {
+                    Box(Modifier.padding(top = 6.dp)) { EffectsExtrasPanel(ui.edit, ui.change) }
+                }
                 }
             }
         }
@@ -342,6 +358,7 @@ internal fun PhoneMaterialEditor(ui: EditorUi, photo: @Composable (Modifier) -> 
 private fun MaterialPhoneTool(ui: EditorUi) {
     when (ui.tool) {
         EditorTool.Crop, EditorTool.Fit -> FrameTool(ui)
+        EditorTool.Markup -> MarkupPanel(ui)
         EditorTool.Redact -> RedactPanel(ui)
         EditorTool.Text -> TextPanel(ui)
         EditorTool.Filters -> FilterPanel(ui.bitmap, ui.edit, ui.change)
@@ -358,13 +375,16 @@ private fun MaterialPhoneTool(ui: EditorUi) {
                 for (adjustment in ui.tool.adjustments) {
                     EditorChip(
                         stringResource(adjustmentLabel(adjustment)),
-                        selected = !ui.mixing && !ui.feathering && adjustment == ui.adjusting,
+                        selected = !ui.mixing && !ui.grading && !ui.feathering && adjustment == ui.adjusting,
                         onClick = { ui.onAdjusting(adjustment) },
                         detail = amountText((ui.level(adjustment) * 100).toInt()),
                         icon = EditorIcons.of(adjustment),
                     )
                 }
-                if (ui.tool == EditorTool.Colour) EditorChip(stringResource(R.string.editor_group_mixer), selected = ui.mixing, onClick = ui.onMixing, icon = EditorIcons.Mixer)
+                if (ui.tool == EditorTool.Colour) {
+                    EditorChip(stringResource(R.string.editor_group_mixer), selected = ui.mixing, onClick = ui.onMixing, icon = EditorIcons.Mixer)
+                    EditorChip(stringResource(R.string.editor_colour_grade), selected = ui.grading, onClick = ui.onGrading, icon = EditorIcons.Grade)
+                }
                 (ui.openMask()?.area as? com.subhashh.lumen.data.edit.MaskArea.Radial)?.let { radial ->
                     EditorChip(
                         stringResource(R.string.editor_mask_feather), selected = ui.feathering, onClick = ui.onFeathering, icon = EditorIcons.Feather,
@@ -376,7 +396,19 @@ private fun MaterialPhoneTool(ui: EditorUi) {
                 SwatchRow(ui.band, ui.onBand, Modifier.padding(horizontal = 20.dp))
                 SegmentedRow(MixerChannel.entries, ui.mixerChannel, { stringResource(mixerLabel(it)) }, ui.onMixerChannel, Modifier.padding(horizontal = 16.dp))
             }
-            EditorSlider(value = ui.currentValue(), onValueChange = { ui.setCurrent(it) }, min = ui.currentMin(), modifier = Modifier.padding(horizontal = 20.dp))
+            if (ui.grading) {
+                ColorGradePanel(
+                    grade = ui.edit.colorGrade,
+                    zone = ui.gradeZone,
+                    onZone = ui.onGradeZone,
+                    onChange = { next, continuous -> ui.change(ui.edit.copy(colorGrade = next), continuous) },
+                )
+            } else {
+                EditorSlider(value = ui.currentValue(), onValueChange = { ui.setCurrent(it) }, min = ui.currentMin(), modifier = Modifier.padding(horizontal = 20.dp))
+            }
+            if (ui.tool == EditorTool.Effects) {
+                EffectsExtrasPanel(ui.edit, ui.change)
+            }
             }
         }
     }
@@ -552,6 +584,7 @@ private fun WideToolContent(ui: EditorUi, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         when (ui.tool) {
             EditorTool.Crop, EditorTool.Fit -> WideFrameTool(ui)
+            EditorTool.Markup -> MarkupPanel(ui, wide = true)
             EditorTool.Redact -> WideRedactPanel(ui)
             EditorTool.Text -> WideTextPanel(ui)
             EditorTool.Filters -> FilterPanel(ui.bitmap, ui.edit, ui.change, wide = true)
@@ -579,6 +612,19 @@ private fun WideToolContent(ui: EditorUi, modifier: Modifier = Modifier) {
                             onChange = { ui.change(ui.edit.with(key, it), true) },
                         )
                     }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                    Text(stringResource(R.string.editor_colour_grade), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    ColorGradePanel(
+                        grade = ui.edit.colorGrade,
+                        zone = ui.gradeZone,
+                        onZone = ui.onGradeZone,
+                        onChange = { next, continuous -> ui.change(ui.edit.copy(colorGrade = next), continuous) },
+                        wide = true,
+                    )
+                }
+                if (ui.tool == EditorTool.Effects) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                    EffectsExtrasPanel(ui.edit, ui.change, wide = true)
                 }
             }
         }
@@ -647,7 +693,7 @@ private fun WideFrameTool(ui: EditorUi) {
     }
 }
 
-/** Turn and flip, the shapes (portrait or landscape), and Straighten's ruler, each a section. */
+/** Turn and flip, the shapes (portrait or landscape), outline, straighten and perspective. */
 @Composable
 private fun WideCropPanel(ui: EditorUi) {
     val edit = ui.edit
@@ -656,8 +702,7 @@ private fun WideCropPanel(ui: EditorUi) {
             when (i) {
                 0 -> WideTile(stringResource(R.string.editor_rotate), false, { ui.change(edit.rotatedLeft(), false) }, modifier, icon = com.subhashh.lumen.ui.icons.LumenIcons.RotateLeft)
                 1 -> WideTile(stringResource(R.string.editor_flip), false, { ui.change(edit.flippedHorizontally(), false) }, modifier, icon = com.subhashh.lumen.ui.icons.LumenIcons.Flip)
-                // Upside down: a flip and half a turn.
-                else -> WideTile(stringResource(R.string.editor_flip_vertical), false, { ui.change(edit.flippedHorizontally().rotatedLeft().rotatedLeft(), false) }, modifier) { ink ->
+                else -> WideTile(stringResource(R.string.editor_flip_vertical), false, { ui.change(edit.flippedVertically(), false) }, modifier) { ink ->
                     Icon(com.subhashh.lumen.ui.icons.LumenIcons.Flip, null, tint = ink, modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = 90f })
                 }
             }
@@ -671,12 +716,29 @@ private fun WideCropPanel(ui: EditorUi) {
             WideTile(shapeLabel(shape, ui.tall), shape == ui.shape, { ui.onShape(shape) }, modifier, icon = EditorIcons.shape(shape, ui.tall), height = 68.dp)
         }
     }
+    CropOutlineRow(edit.cropOutline, { ui.change(edit.copy(cropOutline = it), false) }, wide = true)
     WideSection(stringResource(R.string.editor_straighten), stringResource(R.string.editor_degrees, edit.straighten.roundToInt())) {
         Ruler(
             value = edit.straighten,
             min = -com.subhashh.lumen.data.edit.PhotoEdit.MaxStraighten,
             max = com.subhashh.lumen.data.edit.PhotoEdit.MaxStraighten,
             onChange = { ui.change(edit.copy(straighten = it), true) },
+        )
+    }
+    WideSection(stringResource(R.string.editor_perspective_vertical), shownValue(edit.verticalPerspective)) {
+        Ruler(
+            value = edit.verticalPerspective,
+            min = -1f,
+            max = 1f,
+            onChange = { ui.change(edit.copy(verticalPerspective = it), true) },
+        )
+    }
+    WideSection(stringResource(R.string.editor_perspective_horizontal), shownValue(edit.horizontalPerspective)) {
+        Ruler(
+            value = edit.horizontalPerspective,
+            min = -1f,
+            max = 1f,
+            onChange = { ui.change(edit.copy(horizontalPerspective = it), true) },
         )
     }
 }

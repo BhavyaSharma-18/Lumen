@@ -39,9 +39,12 @@ object EditColor {
         val look: FloatArray? = null,
         /** How much of the filter, 0 to 1. */
         val lookStrength: Float = 1f,
+        /** 3-way colour grading uniforms: shadows, midtones, highlights (tint RGB + lum = 12 floats). */
+        val grade: FloatArray? = null,
     ) {
         val hasTone get() = highlights != 0f || shadows != 0f || whites != 0f || blacks != 0f || contrast != 0f || brilliance != 0f
         val hasMixer get() = mixer.any { it != 0f }
+        val hasGrade get() = grade != null
     }
 
     fun params(edit: PhotoEdit): Params {
@@ -74,6 +77,7 @@ object EditColor {
             matrix = edit.colorMatrix(),
             look = Looks.table(edit.filter)?.takeIf { edit.filterStrength > 0f },
             lookStrength = edit.filterStrength,
+            grade = if (edit.colorGrade.isNeutral) null else edit.colorGrade.toUniforms(),
         )
     }
 
@@ -136,6 +140,17 @@ object EditColor {
             val v = clamp(hsv[2] * (1f + MixerLuminance * lum * hsv[1]))
             val rgb = fromHsv(h, s, v)
             sr = rgb[0]; sg = rgb[1]; sb = rgb[2]
+        }
+
+        p.grade?.let { g ->
+            val l = clamp(Rec709R * sr + Rec709G * sg + Rec709B * sb)
+            val ws = (1f - l) * (1f - l)
+            val wm = 4f * l * (1f - l)
+            val wh = l * l
+            val lumShift = (ws * g[3] + wm * g[7] + wh * g[11]) * 0.25f
+            sr = clamp(sr + (ws * g[0] + wm * g[4] + wh * g[8]) * 0.32f + lumShift)
+            sg = clamp(sg + (ws * g[1] + wm * g[5] + wh * g[9]) * 0.32f + lumShift)
+            sb = clamp(sb + (ws * g[2] + wm * g[6] + wh * g[10]) * 0.32f + lumShift)
         }
 
         p.matrix?.let { m ->

@@ -116,7 +116,16 @@ internal object EditorIcons {
     private val Vignette by stroke("M7 4.5h10a3.5 3.5 0 0 1 3.5 3.5v8a3.5 3.5 0 0 1-3.5 3.5H7a3.5 3.5 0 0 1-3.5-3.5V8A3.5 3.5 0 0 1 7 4.5zM12 8a5 4 0 1 0 0 8a5 4 0 1 0 0-8")
     private val Grain by stroke("M7 7a0.8 0.8 0 1 0 0 0.1M12 6a0.8 0.8 0 1 0 0 0.1M17 7.5a0.8 0.8 0 1 0 0 0.1M9.5 11a0.8 0.8 0 1 0 0 0.1M15 12a0.8 0.8 0 1 0 0 0.1M7 15.5a0.8 0.8 0 1 0 0 0.1M12 17a0.8 0.8 0 1 0 0 0.1M17.5 16.5a0.8 0.8 0 1 0 0 0.1", width = 2.2f)
     private val GrainSize by stroke("M7 8a1.6 1.6 0 1 0 0 0.1M15.5 7a2.5 2.5 0 1 0 0 0.1M9 16a2.2 2.2 0 1 0 0 0.1M17 16.5a1.2 1.2 0 1 0 0 0.1")
+    private val Posterize by stroke("M4.5 4.5h15v15h-15zM9.5 4.5v15M14.5 4.5v15")
+    private val Edges by stroke("M4.5 19.5l5-10l4 5l6-10")
+    private val Border by stroke("M4.5 4.5h15v15h-15zM8 8h8v8H8z")
     private val Brightness by stroke("M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8M12 3v2M12 19v2M3 12h2M19 12h2")
+    val Markup by stroke("M4.5 19.5l4.2-1.1L18.6 8.5a2 2 0 0 0-2.8-2.8L5.9 15.6zM14.2 7.3l2.5 2.5")
+    val Grade by stroke("M12 4.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15M12 12l5.2-3M12 12v6M12 12l-5.2-3")
+    val Highlighter by stroke("M6 17.5l3 1l9.5-9.5a2 2 0 0 0-2.8-2.8L6.2 15.7zM4.5 19.5h8")
+    val OutlineRect by stroke("M5 6.5h14v11H5z")
+    val OutlineCircle by stroke("M12 4.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15")
+    val OutlineRounded by stroke("M8 5h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z")
 
     fun of(adjustment: Adjustment): ImageVector = when (adjustment) {
         Adjustment.Exposure -> Exposure
@@ -138,6 +147,9 @@ internal object EditorIcons {
         Adjustment.Vignette -> Vignette
         Adjustment.Grain -> Grain
         Adjustment.GrainSize -> GrainSize
+        Adjustment.Posterize -> Posterize
+        Adjustment.Edges -> Edges
+        Adjustment.Border -> Border
     }
 
     private fun fill(path: String) = lazy {

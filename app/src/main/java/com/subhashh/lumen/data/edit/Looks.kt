@@ -60,6 +60,19 @@ object Looks {
             PhotoFilter.Vivid -> { contrast(c, 0.18f); saturate(c, 1.3f) }
             PhotoFilter.VividWarm -> { contrast(c, 0.18f); saturate(c, 1.25f); tint(c, 1.05f, 1.0f, 0.9f) }
             PhotoFilter.VividCool -> { contrast(c, 0.18f); saturate(c, 1.25f); tint(c, 0.92f, 0.99f, 1.07f) }
+            PhotoFilter.Pastel -> {
+                fade(c, 0.08f, 0.96f)
+                contrast(c, -0.1f)
+                gamma(c, 0.93f)
+                tint(c, 1.02f, 1.0f, 1.03f)
+                saturate(c, 0.85f)
+            }
+            PhotoFilter.Chrome -> {
+                contrast(c, 0.28f)
+                gamma(c, 1.04f)
+                split(c, shadow = floatArrayOf(-0.02f, 0.0f, 0.03f), highlight = floatArrayOf(0.02f, 0.01f, -0.02f))
+                saturate(c, 1.18f)
+            }
             PhotoFilter.Dramatic -> { gamma(c, 1.15f); contrast(c, 0.35f); saturate(c, 0.8f) }
             PhotoFilter.Film -> {
                 contrast(c, 0.1f)
@@ -78,7 +91,53 @@ object Looks {
                 split(c, shadow = floatArrayOf(-0.04f, 0.02f, 0.05f), highlight = floatArrayOf(0.05f, 0.015f, -0.04f))
                 saturate(c, 1.05f)
             }
+            PhotoFilter.TealOrange -> {
+                contrast(c, 0.2f)
+                split(c, shadow = floatArrayOf(-0.08f, 0.03f, 0.07f), highlight = floatArrayOf(0.08f, 0.025f, -0.06f))
+                saturate(c, 1.15f)
+            }
+            PhotoFilter.BlueHour -> {
+                gamma(c, 1.08f)
+                contrast(c, 0.12f)
+                split(c, shadow = floatArrayOf(-0.05f, -0.01f, 0.09f), highlight = floatArrayOf(0.01f, 0.01f, 0.04f))
+                tint(c, 0.92f, 0.96f, 1.08f)
+                saturate(c, 0.95f)
+            }
+            PhotoFilter.Desert -> {
+                fade(c, 0.04f, 0.98f)
+                split(c, shadow = floatArrayOf(0.03f, 0.01f, -0.02f), highlight = floatArrayOf(0.06f, 0.03f, -0.05f))
+                tint(c, 1.06f, 1.0f, 0.88f)
+                saturate(c, 0.92f)
+            }
+            PhotoFilter.Forest -> {
+                contrast(c, 0.14f)
+                split(c, shadow = floatArrayOf(-0.03f, 0.035f, -0.01f), highlight = floatArrayOf(0.02f, 0.03f, -0.03f))
+                tint(c, 0.95f, 1.04f, 0.96f)
+                saturate(c, 0.95f)
+            }
+            PhotoFilter.Rose -> {
+                fade(c, 0.04f, 0.97f)
+                split(c, shadow = floatArrayOf(0.03f, -0.015f, 0.02f), highlight = floatArrayOf(0.05f, 0.005f, 0.025f))
+                tint(c, 1.04f, 0.97f, 1.01f)
+                saturate(c, 0.9f)
+            }
+            PhotoFilter.Vintage -> {
+                fade(c, 0.09f, 0.9f)
+                contrast(c, 0.08f)
+                split(c, shadow = floatArrayOf(0.015f, 0.01f, -0.03f), highlight = floatArrayOf(0.05f, 0.035f, -0.045f))
+                saturate(c, 0.72f)
+            }
             PhotoFilter.Fade -> { contrast(c, -0.15f); fade(c, 0.12f, 0.94f); saturate(c, 0.75f) }
+            PhotoFilter.Matte -> {
+                fade(c, 0.1f, 0.92f)
+                contrast(c, 0.16f)
+                saturate(c, 0.85f)
+            }
+            PhotoFilter.Bleach -> {
+                gamma(c, 1.06f)
+                contrast(c, 0.42f)
+                saturate(c, 0.45f)
+            }
             PhotoFilter.Golden -> {
                 fade(c, 0.02f, 1f)
                 split(c, shadow = floatArrayOf(0.02f, 0.005f, -0.02f), highlight = floatArrayOf(0.06f, 0.025f, -0.07f))

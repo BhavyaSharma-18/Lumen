@@ -67,6 +67,15 @@ class EditProgram {
     private val uMaskDetail = uniform("uMaskDetail")
     private val uAiMasks = uniform("uAiMasks")
     private val uShowMask = uniform("uShowMask")
+    private val uPerspective = uniform("uPerspective")
+    private val uCropOutline = uniform("uCropOutline")
+    private val uLensBlur = uniform("uLensBlur")
+    private val uLensBlurCenter = uniform("uLensBlurCenter")
+    private val uEffects = uniform("uEffects")
+    private val uBorder = uniform("uBorder")
+    private val uBorderColor = uniform("uBorderColor")
+    private val uGrade = uniform("uGrade")
+    private val uUseGrade = uniform("uUseGrade")
     private var aiTexture = 0
 
     /** A picture in GPU memory. [release] it when done. */
@@ -100,9 +109,23 @@ class EditProgram {
         val masks: MaskUniforms = MaskUniforms.None,
         /** This mask (an index into [masks]) is shown tinted red; -1 for none. */
         val showMask: Int = -1,
+        /** Vertical and horizontal keystone tilt (-1 to 1). */
+        val perspective: FloatArray = floatArrayOf(0f, 0f),
+        /** Shaped crop outline code (0 = Rectangle, 1 = Circle, 2 = RoundedSquare). */
+        val cropOutline: Int = 0,
+        /** Lens blur uniforms: mode, strength, transition, angleRad. */
+        val lensBlur: FloatArray = floatArrayOf(0f, 0f, 0.5f, 0f),
+        /** Lens blur center (x, y in 0..1). */
+        val lensBlurCenter: FloatArray = floatArrayOf(0.5f, 0.5f),
+        /** Posterize, edges (0..1). */
+        val effects: FloatArray = floatArrayOf(0f, 0f),
+        /** Inset border width (0..1). */
+        val border: Float = 0f,
+        /** Inset border colour (ARGB). */
+        val borderColor: Int = -1,
     ) {
         companion object {
-            /** [edit]'s frame; [finished] adds the vignette (the crop view shows more than the picture). */
+            /** [edit]'s frame; [finished] adds the vignette, border, and shaped crop outline. */
             fun of(
                 edit: PhotoEdit, colors: EditColor.Params, targetToSource: Affine, box: FloatArray, imageDiag: Float, finished: Boolean,
                 texOrigin: FloatArray = floatArrayOf(0f, 0f),
@@ -127,6 +150,18 @@ class EditProgram {
                 photoShape = photoShape,
                 masks = masks,
                 showMask = showMask,
+                perspective = floatArrayOf(edit.verticalPerspective, edit.horizontalPerspective),
+                cropOutline = if (finished) edit.cropOutline.code else 0,
+                lensBlur = floatArrayOf(
+                    edit.lensBlur.mode.code.toFloat(),
+                    if (finished) edit.lensBlur.strength else 0f,
+                    edit.lensBlur.transition,
+                    Math.toRadians(edit.lensBlur.angle.toDouble()).toFloat(),
+                ),
+                lensBlurCenter = floatArrayOf(edit.lensBlur.centerX, edit.lensBlur.centerY),
+                effects = floatArrayOf(edit.level(Adjustment.Posterize), edit.level(Adjustment.Edges)),
+                border = if (finished) edit.level(Adjustment.Border) else 0f,
+                borderColor = edit.borderColor,
             )
 
             /** How far the local effects reach, as a share of the picture's diagonal: tiles need this much margin. */
@@ -134,20 +169,26 @@ class EditProgram {
                 // A mask's Detail sliders reach as far as the whole photo's.
                 fun moved(adjustment: Adjustment) = edit.level(adjustment) != 0f || edit.masks.any { it.level(adjustment) != 0f }
                 return when {
+                    edit.lensBlur.active -> maxOf(LensBlurReach * edit.lensBlur.strength * 2f, ClarityReach * 3f)
                     moved(Adjustment.Clarity) -> ClarityReach * 3f
-                    moved(Adjustment.NoiseReduction) || moved(Adjustment.Texture) -> ChromaReach * 3f
+                    moved(Adjustment.NoiseReduction) || moved(Adjustment.Texture) || moved(Adjustment.Edges) -> ChromaReach * 3f
                     moved(Adjustment.Sharpen) -> SharpenReach * 3f
                     else -> 0f
                 }
             }
 
             /** In pixels: sharpening's blur is at least this wide on small pictures. */
-            fun minReach(edit: PhotoEdit): Int =
-                if (edit.level(Adjustment.Sharpen) != 0f || edit.masks.any { it.level(Adjustment.Sharpen) != 0f }) 4 else 0
+            fun minReach(edit: PhotoEdit): Int = when {
+                edit.lensBlur.active -> 16
+                edit.level(Adjustment.Edges) != 0f -> 4
+                edit.level(Adjustment.Sharpen) != 0f || edit.masks.any { it.level(Adjustment.Sharpen) != 0f } -> 4
+                else -> 0
+            }
 
             const val ClarityReach = 0.012f
             const val ChromaReach = 0.004f
             const val SharpenReach = 0.0006f
+            const val LensBlurReach = 0.014f
         }
     }
 
@@ -231,6 +272,23 @@ class EditProgram {
         }
         GLES30.glUniform1f(uUseColor, if (matrix != null) 1f else 0f)
         GLES30.glUniform1f(uVignette, frame.vignette)
+        GLES30.glUniform2f(uPerspective, frame.perspective[0], frame.perspective[1])
+        GLES30.glUniform1i(uCropOutline, frame.cropOutline)
+        GLES30.glUniform4fv(uLensBlur, 1, frame.lensBlur, 0)
+        GLES30.glUniform2f(uLensBlurCenter, frame.lensBlurCenter[0], frame.lensBlurCenter[1])
+        GLES30.glUniform2f(uEffects, frame.effects[0], frame.effects[1])
+        GLES30.glUniform1f(uBorder, frame.border)
+        val bc = frame.borderColor
+        GLES30.glUniform4f(
+            uBorderColor,
+            ((bc shr 16) and 0xFF) / 255f,
+            ((bc shr 8) and 0xFF) / 255f,
+            (bc and 0xFF) / 255f,
+            ((bc ushr 24) and 0xFF) / 255f,
+        )
+        val grade = colors.grade
+        GLES30.glUniform1f(uUseGrade, if (grade != null) 1f else 0f)
+        if (grade != null) GLES30.glUniform4fv(uGrade, 3, grade, 0)
         val masks = frame.masks
         GLES30.glUniformMatrix3fv(uSourceToPhoto, 1, true, frame.sourceToPhoto.toMat3(), 0)
         GLES30.glUniform2f(uPhotoShape, frame.photoShape[0], frame.photoShape[1])
@@ -504,6 +562,15 @@ uniform vec4 uMaskTone2[8];     // contrast, brilliance, vibrance, saturation
 uniform vec4 uMaskDetail[8];    // clarity, texture, sharpen, noise reduction
 uniform sampler2D uAiMasks;     // model masks over the upright photo: subjects (r), sky (g)
 uniform int uShowMask;          // this mask tinted red; -1 for none
+uniform vec2 uPerspective;      // vertical, horizontal keystone (-1..1)
+uniform int uCropOutline;       // 0 = rect, 1 = circle/ellipse, 2 = rounded square
+uniform vec4 uLensBlur;         // mode, strength, transition, angleRad
+uniform vec2 uLensBlurCenter;   // focal point in box fractions (0..1)
+uniform vec2 uEffects;          // posterize, edges (0..1)
+uniform float uBorder;          // border width fraction (0..1)
+uniform vec4 uBorderColor;      // border RGBA
+uniform vec4 uGrade[3];         // shadows, midtones, highlights (tint rgb, lum)
+uniform float uUseGrade;
 out vec4 fragColor;
 
 const vec3 Rec709 = vec3(0.2126, 0.7152, 0.0722);
@@ -623,19 +690,46 @@ void main() {
         fragColor = vec4(0.0);
         return;
     }
-    // Rounded corners (Fit): coverage from the distance to the rounded box, smooth over a pixel.
+    // Rounded corners (Fit) or shaped crop outline (Circle / RoundedSquare).
     float cover = 1.0;
-    if (uCorner > 0.0) {
+    if (uCropOutline == 1) {
         vec2 halfBox = uBox.zw * 0.5;
-        vec2 q = abs(p - (uBox.xy + halfBox)) - (halfBox - vec2(uCorner));
-        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCorner;
+        vec2 d = (p - (uBox.xy + halfBox)) / max(halfBox, vec2(1.0));
+        float dist = (length(d) - 1.0) * min(halfBox.x, halfBox.y);
+        cover = clamp(0.5 - dist, 0.0, 1.0);
+        if (cover <= 0.0) {
+            fragColor = vec4(0.0);
+            return;
+        }
+    } else if (uCropOutline == 2 || uCorner > 0.0) {
+        vec2 halfBox = uBox.zw * 0.5;
+        float r = uCropOutline == 2 ? min(uBox.z, uBox.w) * 0.2 : uCorner;
+        vec2 q = abs(p - (uBox.xy + halfBox)) - (halfBox - vec2(r));
+        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
         cover = clamp(0.5 - d, 0.0, 1.0);
         if (cover <= 0.0) {
             fragColor = vec4(0.0);
             return;
         }
     }
-    vec2 src = (uTargetToSource * vec3(p, 1.0)).xy;
+    vec2 sampleP = p;
+    vec2 boxUv = (p - uBox.xy) / max(uBox.zw, vec2(1.0));
+    if (uPerspective.x != 0.0 || uPerspective.y != 0.0) {
+        // Normalized coords in [-1, 1] relative to the picture box.
+        vec2 n = boxUv * 2.0 - 1.0;
+        float kx = uPerspective.x * 0.35; // vertical tilt tapers x along y
+        float ky = uPerspective.y * 0.35; // horizontal tilt tapers y along x
+        float w = 1.0 + kx * n.y + ky * n.x;
+        // Auto zoom slightly inward so tilted edges stay filled.
+        float zoom = 1.0 - (abs(kx) + abs(ky)) * 0.72;
+        vec2 warped = (n * zoom) / max(w, 0.25);
+        if (any(lessThan(warped, vec2(-1.0))) || any(greaterThan(warped, vec2(1.0)))) {
+            fragColor = vec4(0.0);
+            return;
+        }
+        sampleP = uBox.xy + (warped * 0.5 + 0.5) * uBox.zw;
+    }
+    vec2 src = (uTargetToSource * vec3(sampleP, 1.0)).xy;
     vec2 uv = src / uSourceSize;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
         fragColor = vec4(0.0);
@@ -644,6 +738,30 @@ void main() {
     vec4 c4 = unpremultiplied(texture(uSource, uv));
     vec3 c = c4.rgb;
     float a = c4.a;
+
+    // Lens blur / tilt-shift (radial or linear focus band).
+    if (uLensBlur.x > 0.5 && uLensBlur.y > 0.0) {
+        vec2 delta = boxUv - uLensBlurCenter;
+        float focus = 0.0;
+        if (uLensBlur.x < 1.5) {
+            // Radial: aspect-adjusted distance from center.
+            float aspect = uBox.z / max(uBox.w, 1.0);
+            vec2 ad = vec2(delta.x * aspect, delta.y);
+            focus = length(ad) / 0.55;
+        } else {
+            // Linear band rotated by angleRad.
+            float cs = cos(uLensBlur.w);
+            float sn = sin(uLensBlur.w);
+            focus = abs(-delta.x * sn + delta.y * cs) / 0.45;
+        }
+        float inner = 0.25;
+        float outer = inner + max(0.05, uLensBlur.z);
+        float blurAmt = smoothstep(inner, outer, focus) * uLensBlur.y;
+        if (blurAmt > 0.005) {
+            float rad = blurAmt * 0.014 * uImageDiag;
+            c = mix(c, blurred(uv, rad), clamp(blurAmt * 1.15, 0.0, 1.0));
+        }
+    }
 
     // The sliders here: the whole photo's, plus each mask's as much as it covers this pixel.
     vec3 gain = uGain;
@@ -727,6 +845,16 @@ void main() {
         s = fromHsv(hsv);
     }
 
+    if (uUseGrade > 0.5) {
+        float gl = clamp(lum(s), 0.0, 1.0);
+        float ws = (1.0 - gl) * (1.0 - gl);
+        float wm = 4.0 * gl * (1.0 - gl);
+        float wh = gl * gl;
+        float lumShift = (ws * uGrade[0].a + wm * uGrade[1].a + wh * uGrade[2].a) * 0.25;
+        vec3 rgbShift = (ws * uGrade[0].rgb + wm * uGrade[1].rgb + wh * uGrade[2].rgb) * 0.32;
+        s = clamp(s + rgbShift + vec3(lumShift), 0.0, 1.0);
+    }
+
     if (uUseColor > 0.5) {
         vec4 m = clamp(uColor * vec4(s, a) + uColorOffset, 0.0, 1.0);
         s = m.rgb;
@@ -738,6 +866,30 @@ void main() {
         // Entry centres: 0 and 1 land on the table's first and last entries.
         vec3 at = s * (32.0 / 33.0) + 0.5 / 33.0;
         s = mix(s, texture(uLook, at).rgb, uLookStrength);
+    }
+
+    if (uEffects.x > 0.0) {
+        // Posterize: smoothly reduces tonal levels from 24 down to 3.
+        float levels = mix(24.0, 3.0, uEffects.x);
+        vec3 poster = floor(s * levels + 0.5) / levels;
+        s = mix(s, poster, uEffects.x);
+    }
+
+    if (uEffects.y > 0.0) {
+        // Sobel edge map sampled from source luminance.
+        vec2 stepUv = max(vec2(1.0), vec2(uImageDiag * 0.0005)) / uSourceSize;
+        float tl = lum(toSrgb(clamp(unpremultiplied(texture(uSource, uv + vec2(-stepUv.x, -stepUv.y))).rgb, 0.0, 1.0)));
+        float tc = lum(toSrgb(clamp(unpremultiplied(texture(uSource, uv + vec2(0.0, -stepUv.y))).rgb, 0.0, 1.0)));
+        float tr = lum(toSrgb(clamp(unpremultiplied(texture(uSource, uv + vec2(stepUv.x, -stepUv.y))).rgb, 0.0, 1.0)));
+        float ml = lum(toSrgb(clamp(unpremultiplied(texture(uSource, uv + vec2(-stepUv.x, 0.0))).rgb, 0.0, 1.0)));
+        float mr = lum(toSrgb(clamp(unpremultiplied(texture(uSource, uv + vec2(stepUv.x, 0.0))).rgb, 0.0, 1.0)));
+        float bl = lum(toSrgb(clamp(unpremultiplied(texture(uSource, uv + vec2(-stepUv.x, stepUv.y))).rgb, 0.0, 1.0)));
+        float bc = lum(toSrgb(clamp(unpremultiplied(texture(uSource, uv + vec2(0.0, stepUv.y))).rgb, 0.0, 1.0)));
+        float br = lum(toSrgb(clamp(unpremultiplied(texture(uSource, uv + vec2(stepUv.x, stepUv.y))).rgb, 0.0, 1.0)));
+        float gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+        float gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+        float edge = clamp(length(vec2(gx, gy)) * 1.8, 0.0, 1.0);
+        s = mix(s, vec3(edge), uEffects.y);
     }
 
     if (uVignette > 0.0) {
@@ -754,6 +906,19 @@ void main() {
         float mid = 1.0 - 0.5 * pow(abs(lum(s) * 2.0 - 1.0), 2.0);
         s = clamp(s + n * uGrain.x * 0.2 * mid, 0.0, 1.0);
     }
+
+    // Inset border painted inside the cropped box edge (up to 10% of the shorter side).
+    if (uBorder > 0.0) {
+        float bw = uBorder * min(uBox.z, uBox.w) * 0.1;
+        float dx = min(p.x - uBox.x, (uBox.x + uBox.z) - p.x);
+        float dy = min(p.y - uBox.y, (uBox.y + uBox.w) - p.y);
+        float distEdge = min(dx, dy);
+        if (distEdge <= bw) {
+            float ba = clamp(bw - distEdge + 0.5, 0.0, 1.0) * uBorderColor.a;
+            s = mix(s, uBorderColor.rgb, ba);
+        }
+    }
+
     // The mask being placed, tinted red over the photo.
     if (uShowMask >= 0) s = mix(s, vec3(1.0, 0.18, 0.22), 0.55 * maskWeight(uShowMask, photo));
     a *= cover;

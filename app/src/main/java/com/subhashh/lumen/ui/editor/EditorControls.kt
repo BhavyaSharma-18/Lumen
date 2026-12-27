@@ -195,6 +195,7 @@ internal fun EditorIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false,
+    iconRotation: Float = 0f,
 ) {
     val backdrop = LocalEditorBackdrop.current
     Box(
@@ -207,7 +208,14 @@ internal fun EditorIconButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription, tint = if (active) EditorOnChosen else Color.White, modifier = Modifier.size(22.dp))
+        Icon(
+            icon,
+            contentDescription,
+            tint = if (active) EditorOnChosen else Color.White,
+            modifier = Modifier.size(22.dp).then(
+                if (iconRotation != 0f) Modifier.graphicsLayer { rotationZ = iconRotation } else Modifier,
+            ),
+        )
     }
 }
 

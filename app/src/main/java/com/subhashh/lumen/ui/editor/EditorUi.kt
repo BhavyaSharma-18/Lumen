@@ -23,6 +23,7 @@ internal enum class EditorTool(@StringRes val label: Int, val adjustments: List<
     Detail(R.string.editor_group_detail, AdjustGroup.Detail.adjustments),
     Effects(R.string.editor_group_effects, AdjustGroup.Effects.adjustments),
     Masks(R.string.editor_masks, com.subhashh.lumen.data.edit.MaskAdjustments),
+    Markup(R.string.editor_markup, emptyList()),
     Redact(R.string.editor_redact, emptyList()),
     Text(R.string.editor_text, emptyList()),
     Filters(R.string.editor_filters, emptyList());
@@ -37,6 +38,7 @@ internal enum class EditorTool(@StringRes val label: Int, val adjustments: List<
             Detail -> EditorIcons.Detail
             Effects -> EditorIcons.Effects
             Masks -> EditorIcons.Masks
+            Markup -> EditorIcons.Markup
             Redact -> EditorIcons.Redact
             Text -> EditorIcons.Text
             Filters -> EditorIcons.Filters
@@ -120,6 +122,20 @@ internal class EditorUi(
     val onCrop: (CropRect) -> Unit,
     /** Light's Auto; null until the photo's histogram is ready. */
     val onAuto: (() -> Unit)?,
+    /** Colour's 3-way grading wheels are open (instead of a slider or mixer). */
+    val grading: Boolean,
+    val gradeZone: com.subhashh.lumen.data.edit.GradeZone,
+    val onGrading: () -> Unit,
+    val onGradeZone: (com.subhashh.lumen.data.edit.GradeZone) -> Unit,
+    /** Markup tool state. */
+    val markupTool: com.subhashh.lumen.data.edit.MarkupTool,
+    val markupColor: Int,
+    val markupSize: Float,
+    val onMarkupTool: (com.subhashh.lumen.data.edit.MarkupTool) -> Unit,
+    val onMarkupColor: (Int) -> Unit,
+    val onMarkupSize: (Float) -> Unit,
+    val onUndoMarkup: () -> Unit,
+    val onClearMarkup: () -> Unit,
     val onUndo: () -> Unit,
     val onRedo: () -> Unit,
     val onCancel: () -> Unit,

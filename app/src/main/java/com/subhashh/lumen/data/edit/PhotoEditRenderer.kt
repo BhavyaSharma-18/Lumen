@@ -277,10 +277,12 @@ object PhotoEditSaver {
 
     private data class Output(val mime: String, val extension: String, val format: Bitmap.CompressFormat, val quality: Int = Quality)
 
-    /** The original's own format where Android can write it; a lossless original stays lossless. */
-    private fun output(context: Context, item: MediaItem): Output = when (item.mimeType) {
-        "image/png" -> Output("image/png", "png", Bitmap.CompressFormat.PNG, 100)
-        "image/webp" -> {
+    /** The original's own format where Android can write it; shaped crops with transparency use PNG. */
+    private fun output(context: Context, item: MediaItem, edit: PhotoEdit? = null): Output = when {
+        edit?.hasTransparency == true && item.mimeType != "image/png" && item.mimeType != "image/webp" ->
+            Output("image/png", "png", Bitmap.CompressFormat.PNG, 100)
+        item.mimeType == "image/png" -> Output("image/png", "png", Bitmap.CompressFormat.PNG, 100)
+        item.mimeType == "image/webp" -> {
             val lossless = runCatching {
                 context.contentResolver.openInputStream(item.uri)?.use(EditFormats::isLosslessWebp)
             }.getOrNull() == true
@@ -471,7 +473,19 @@ object PhotoEditSaver {
                 val masks = ai ?: runCatching { if (EditAiMasks.needed(edit)) EditAiMasks.of(context, source, edit) else null }.getOrNull()
                 runCatching { PhotoEditRenderer.render(source, edit, masks) }.also { source.recycle() }.getOrNull()
             } ?: return null
-        // Text last, over the finished picture, as the preview draws it.
+        // Freehand markup (Pen, Highlighter, Blur, Mosaic), then text over the finished picture.
+        if (edit.markup.isNotEmpty()) {
+            val canvas = android.graphics.Canvas(picture)
+            val bounds = android.graphics.RectF(0f, 0f, picture.width.toFloat(), picture.height.toFloat())
+            val backdrop = if (edit.markup.any { it.tool == MarkupTool.Blur || it.tool == MarkupTool.Mosaic }) {
+                picture.copy(Bitmap.Config.ARGB_8888, false)
+            } else null
+            try {
+                MarkupRenderer.draw(canvas, edit.markup, bounds, backdrop)
+            } finally {
+                backdrop?.recycle()
+            }
+        }
         if (edit.texts.isNotEmpty()) {
             val canvas = android.graphics.Canvas(picture)
             TextOverlays.draw(context, canvas, edit.texts, picture.width, picture.height)
