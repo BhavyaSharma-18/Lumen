@@ -90,21 +90,25 @@ internal fun MarkupPanel(ui: EditorUi, wide: Boolean = false) {
         } else {
             val modes = listOf("pen", "highlighter", "redact")
             val active = if (redacting) "redact" else if (ui.markupTool == MarkupTool.Highlighter) "highlighter" else "pen"
-            val modeLabel: (String) -> String = {
-                when (it) {
-                    "pen" -> contextString(R.string.editor_markup_pen)
-                    "highlighter" -> contextString(R.string.editor_markup_highlighter)
-                    else -> contextString(R.string.editor_redact)
-                }
-            }
             if (Lumen.material) {
-                SegmentedRow(modes, active, modeLabel, onSelect = { picked ->
-                    when (picked) {
-                        "pen" -> { ui.onMarkupTool(MarkupTool.Pen); if (redacting) ui.onTool(EditorTool.Markup) }
-                        "highlighter" -> { ui.onMarkupTool(MarkupTool.Highlighter); if (redacting) ui.onTool(EditorTool.Markup) }
-                        else -> if (!redacting) ui.onTool(EditorTool.Redact)
-                    }
-                })
+                SegmentedRow(
+                    modes,
+                    active,
+                    {
+                        when (it) {
+                            "pen" -> stringResource(R.string.editor_markup_pen)
+                            "highlighter" -> stringResource(R.string.editor_markup_highlighter)
+                            else -> stringResource(R.string.editor_redact)
+                        }
+                    },
+                    onSelect = { picked ->
+                        when (picked) {
+                            "pen" -> { ui.onMarkupTool(MarkupTool.Pen); if (redacting) ui.onTool(EditorTool.Markup) }
+                            "highlighter" -> { ui.onMarkupTool(MarkupTool.Highlighter); if (redacting) ui.onTool(EditorTool.Markup) }
+                            else -> if (!redacting) ui.onTool(EditorTool.Redact)
+                        }
+                    },
+                )
             } else {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -194,6 +198,3 @@ internal fun MarkupPanel(ui: EditorUi, wide: Boolean = false) {
         }
     }
 }
-
-@Composable
-private fun contextString(@StringRes id: Int): String = stringResource(id)
