@@ -125,8 +125,7 @@ private fun PhoneGlassTool(ui: EditorUi, backdrop: Backdrop) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         when (ui.tool) {
             EditorTool.Crop, EditorTool.Fit -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { FrameTool(ui) }
-            EditorTool.Markup -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { MarkupPanel(ui) }
-            EditorTool.Redact -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { RedactPanel(ui) }
+            EditorTool.Markup, EditorTool.Redact -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { MarkupPanel(ui) }
             EditorTool.Text -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { TextPanel(ui) }
             EditorTool.Filters -> Box(Modifier.heightIn(min = 132.dp), contentAlignment = Alignment.Center) { FilterPanel(ui.bitmap, ui.edit, ui.change) }
             EditorTool.Curves -> {
@@ -358,8 +357,7 @@ internal fun PhoneMaterialEditor(ui: EditorUi, photo: @Composable (Modifier) -> 
 private fun MaterialPhoneTool(ui: EditorUi) {
     when (ui.tool) {
         EditorTool.Crop, EditorTool.Fit -> FrameTool(ui)
-        EditorTool.Markup -> MarkupPanel(ui)
-        EditorTool.Redact -> RedactPanel(ui)
+        EditorTool.Markup, EditorTool.Redact -> MarkupPanel(ui)
         EditorTool.Text -> TextPanel(ui)
         EditorTool.Filters -> FilterPanel(ui.bitmap, ui.edit, ui.change)
         EditorTool.Curves -> {
@@ -584,8 +582,7 @@ private fun WideToolContent(ui: EditorUi, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         when (ui.tool) {
             EditorTool.Crop, EditorTool.Fit -> WideFrameTool(ui)
-            EditorTool.Markup -> MarkupPanel(ui, wide = true)
-            EditorTool.Redact -> WideRedactPanel(ui)
+            EditorTool.Markup, EditorTool.Redact -> MarkupPanel(ui, wide = true)
             EditorTool.Text -> WideTextPanel(ui)
             EditorTool.Filters -> FilterPanel(ui.bitmap, ui.edit, ui.change, wide = true)
             EditorTool.Masks -> WideMaskPanel(ui)

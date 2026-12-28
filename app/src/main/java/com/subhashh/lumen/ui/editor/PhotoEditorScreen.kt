@@ -1147,7 +1147,6 @@ private fun EditPreview(
                         canvas.nativeCanvas,
                         previewStrokes,
                         android.graphics.RectF(out.left, out.top, out.right, out.bottom),
-                        backdrop = null,
                     )
                 }
             }
@@ -1274,9 +1273,13 @@ private fun DrawScope.drawCropBox(
     }
 }
 
+private enum class CropTab { Tilt, Ratio, Shape }
 private enum class CropSliderMode { Straighten, Vertical, Horizontal }
 
-/** Turn and flip, the shapes, shaped outline, and the straighten/perspective slider. */
+/**
+ * Uncluttered Crop controls: quick Rotate/Flip icon buttons + sub-tab switcher (`Tilt`, `Ratio`,
+ * `Shape`) so only one focused group appears at a time instead of stacking all rows together.
+ */
 @Composable
 internal fun CropPanel(
     edit: PhotoEdit,
@@ -1287,6 +1290,7 @@ internal fun CropPanel(
     onSlide: (PhotoEdit) -> Unit,
     onShape: (CropShape) -> Unit,
 ) {
+    var tab by rememberSaveable { mutableStateOf(CropTab.Tilt) }
     var mode by rememberSaveable { mutableStateOf(CropSliderMode.Straighten) }
     val sliderValue = when (mode) {
         CropSliderMode.Straighten -> edit.straighten
@@ -1308,7 +1312,8 @@ internal fun CropPanel(
         }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Row 1: quick transform icons + sub-tab switcher (one crisp row).
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1318,51 +1323,84 @@ internal fun CropPanel(
             EditorIconButton(LumenIcons.Flip, stringResource(R.string.editor_flip), onClick = { onEdit(edit.flippedHorizontally()) })
             EditorIconButton(LumenIcons.Flip, stringResource(R.string.editor_flip_vertical), onClick = { onEdit(edit.flippedVertically()) }, iconRotation = 90f)
             Spacer(Modifier.width(4.dp))
-            for (option in CropShape.entries) {
-                EditorChip(shapeLabel(option, tall), selected = option == shape, onClick = { onShape(option) }, icon = EditorIcons.shape(option, tall))
-            }
-        }
-        CropOutlineRow(edit.cropOutline, { onEdit(edit.copy(cropOutline = it)) })
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            EditorChip(stringResource(R.string.editor_straighten), selected = mode == CropSliderMode.Straighten, onClick = { mode = CropSliderMode.Straighten })
-            EditorChip(stringResource(R.string.editor_perspective_vertical), selected = mode == CropSliderMode.Vertical, onClick = { mode = CropSliderMode.Vertical })
-            EditorChip(stringResource(R.string.editor_perspective_horizontal), selected = mode == CropSliderMode.Horizontal, onClick = { mode = CropSliderMode.Horizontal })
-        }
-        if (LocalEditorBackdrop.current != null && !Lumen.material) {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    valueText,
-                    color = if (sliderValue == 0f) Color.White.copy(alpha = 0.6f) else EditorAccent,
-                    fontSize = 15.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                )
-                Ruler(
-                    value = sliderValue,
-                    min = sliderMin,
-                    max = sliderMax,
-                    onChange = onSliderChange,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-            return@Column
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            EditorSlider(
-                value = sliderValue,
-                onValueChange = onSliderChange,
-                min = sliderMin,
-                modifier = Modifier.weight(1f),
+            EditorChip(
+                stringResource(R.string.editor_crop_tab_tilt),
+                selected = tab == CropTab.Tilt,
+                onClick = { tab = CropTab.Tilt },
             )
-            Text(
-                valueText,
-                color = if (sliderValue == 0f) Color.White.copy(alpha = 0.6f) else EditorAccent,
-                fontSize = 14.sp,
-                modifier = Modifier.width(48.dp).padding(start = 10.dp),
+            EditorChip(
+                stringResource(R.string.editor_crop_tab_ratio),
+                selected = tab == CropTab.Ratio,
+                onClick = { tab = CropTab.Ratio },
+                detail = if (shape != CropShape.Free) shapeLabel(shape, tall) else null,
             )
+            EditorChip(
+                stringResource(R.string.editor_crop_tab_shape),
+                selected = tab == CropTab.Shape,
+                onClick = { tab = CropTab.Shape },
+                detail = if (edit.cropOutline != com.subhashh.lumen.data.edit.CropOutline.Rectangle) stringResource(outlineLabel(edit.cropOutline)) else null,
+            )
+        }
+
+        // Row 2: ONLY the active tab's controls.
+        when (tab) {
+            CropTab.Ratio -> {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (option in CropShape.entries) {
+                        EditorChip(shapeLabel(option, tall), selected = option == shape, onClick = { onShape(option) }, icon = EditorIcons.shape(option, tall))
+                    }
+                }
+            }
+            CropTab.Shape -> {
+                CropOutlineRow(edit.cropOutline, { onEdit(edit.copy(cropOutline = it)) })
+            }
+            CropTab.Tilt -> {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EditorChip(stringResource(R.string.editor_straighten), selected = mode == CropSliderMode.Straighten, onClick = { mode = CropSliderMode.Straighten })
+                    EditorChip(stringResource(R.string.editor_perspective_vertical), selected = mode == CropSliderMode.Vertical, onClick = { mode = CropSliderMode.Vertical })
+                    EditorChip(stringResource(R.string.editor_perspective_horizontal), selected = mode == CropSliderMode.Horizontal, onClick = { mode = CropSliderMode.Horizontal })
+                }
+                if (LocalEditorBackdrop.current != null && !Lumen.material) {
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            valueText,
+                            color = if (sliderValue == 0f) Color.White.copy(alpha = 0.6f) else EditorAccent,
+                            fontSize = 15.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        )
+                        Ruler(
+                            value = sliderValue,
+                            min = sliderMin,
+                            max = sliderMax,
+                            onChange = onSliderChange,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        EditorSlider(
+                            value = sliderValue,
+                            onValueChange = onSliderChange,
+                            min = sliderMin,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            valueText,
+                            color = if (sliderValue == 0f) Color.White.copy(alpha = 0.6f) else EditorAccent,
+                            fontSize = 14.sp,
+                            modifier = Modifier.width(48.dp).padding(start = 10.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

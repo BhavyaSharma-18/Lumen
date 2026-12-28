@@ -1273,6 +1273,9 @@
     <string name="editor_filter_bleach">Bleach</string>
     <string name="editor_perspective_vertical">Vertical Tilt</string>
     <string name="editor_perspective_horizontal">Horizontal Tilt</string>
+    <string name="editor_crop_tab_tilt">Tilt</string>
+    <string name="editor_crop_tab_ratio">Ratio</string>
+    <string name="editor_crop_tab_shape">Shape</string>
     <string name="editor_crop_outline">Outline</string>
     <string name="editor_outline_rectangle">Rect</string>
     <string name="editor_outline_circle">Circle</string>

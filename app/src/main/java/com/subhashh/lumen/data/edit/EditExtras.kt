@@ -154,8 +154,8 @@ data class ColorGrade(
     }
 }
 
-/** Freehand markup brush types. */
-enum class MarkupTool { Pen, Highlighter, Blur, Mosaic }
+/** Freehand markup brush types (privacy redaction lives in the Redact mode of Markup). */
+enum class MarkupTool { Pen, Highlighter }
 
 /**
  * One freehand markup stroke in output picture fractions (0..1). [size] is the stroke width as a
@@ -199,7 +199,7 @@ data class MarkupStroke(
         fun decode(text: String): MarkupStroke? = runCatching {
             val p = text.split(":")
             if (p.size != 5 || p[4].isEmpty()) return null
-            val tool = MarkupTool.valueOf(p[0])
+            val tool = MarkupTool.entries.firstOrNull { it.name == p[0] } ?: return null
             val size = p[1].toFloat().coerceIn(MinSize, MaxSize)
             val color = p[2].toInt()
             val opacity = p[3].toFloat().coerceIn(0.05f, 1f)

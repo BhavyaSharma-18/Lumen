@@ -473,18 +473,11 @@ object PhotoEditSaver {
                 val masks = ai ?: runCatching { if (EditAiMasks.needed(edit)) EditAiMasks.of(context, source, edit) else null }.getOrNull()
                 runCatching { PhotoEditRenderer.render(source, edit, masks) }.also { source.recycle() }.getOrNull()
             } ?: return null
-        // Freehand markup (Pen, Highlighter, Blur, Mosaic), then text over the finished picture.
+        // Freehand markup (Pen, Highlighter), then text over the finished picture.
         if (edit.markup.isNotEmpty()) {
             val canvas = android.graphics.Canvas(picture)
             val bounds = android.graphics.RectF(0f, 0f, picture.width.toFloat(), picture.height.toFloat())
-            val backdrop = if (edit.markup.any { it.tool == MarkupTool.Blur || it.tool == MarkupTool.Mosaic }) {
-                picture.copy(Bitmap.Config.ARGB_8888, false)
-            } else null
-            try {
-                MarkupRenderer.draw(canvas, edit.markup, bounds, backdrop)
-            } finally {
-                backdrop?.recycle()
-            }
+            MarkupRenderer.draw(canvas, edit.markup, bounds)
         }
         if (edit.texts.isNotEmpty()) {
             val canvas = android.graphics.Canvas(picture)

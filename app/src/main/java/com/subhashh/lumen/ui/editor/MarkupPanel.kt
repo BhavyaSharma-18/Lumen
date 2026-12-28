@@ -30,94 +30,129 @@ import com.subhashh.lumen.R
 import com.subhashh.lumen.data.edit.MarkupStroke
 import com.subhashh.lumen.data.edit.MarkupTool
 import com.subhashh.lumen.ui.components.pressable
+import com.subhashh.lumen.ui.theme.Lumen
 import kotlin.math.roundToInt
 
 @StringRes
 internal fun markupToolLabel(tool: MarkupTool): Int = when (tool) {
     MarkupTool.Pen -> R.string.editor_markup_pen
     MarkupTool.Highlighter -> R.string.editor_markup_highlighter
-    MarkupTool.Blur -> R.string.editor_markup_blur
-    MarkupTool.Mosaic -> R.string.editor_markup_mosaic
 }
 
 private fun markupToolIcon(tool: MarkupTool): ImageVector = when (tool) {
     MarkupTool.Pen -> EditorIcons.Pencil
     MarkupTool.Highlighter -> EditorIcons.Highlighter
-    MarkupTool.Blur -> EditorIcons.Blur
-    MarkupTool.Mosaic -> EditorIcons.Pixelate
 }
 
 /**
- * Freehand Markup controls (Pen, Highlighter, Blur, Mosaic), colour swatches, brush size,
- * undo last stroke, and clear.
+ * Combined Markup + Redact tool panel (matching how Crop + Fit share a tab).
+ * Modes: Pen, Highlighter (freehand drawing), and Redact (auto face/text + drag-a-box Pixelate/Blur/Solid).
  */
 @Composable
 internal fun MarkupPanel(ui: EditorUi, wide: Boolean = false) {
-    val activeTool = ui.markupTool
+    val redacting = ui.tool == EditorTool.Redact
     val hasStrokes = ui.edit.markup.isNotEmpty()
-    val usesColor = activeTool == MarkupTool.Pen || activeTool == MarkupTool.Highlighter
     val sizeFraction = ((ui.markupSize - MarkupStroke.MinSize) / (MarkupStroke.MaxSize - MarkupStroke.MinSize)).coerceIn(0f, 1f)
 
     Column(
         Modifier.fillMaxWidth().padding(horizontal = if (wide) 0.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Sub-mode switcher: Pen | Highlighter | Redact
         if (wide) {
             WideSection(stringResource(R.string.editor_markup)) {
-                WideGrid(2, MarkupTool.entries.size) { i, mod ->
-                    val tool = MarkupTool.entries[i]
-                    WideTile(
-                        stringResource(markupToolLabel(tool)),
-                        selected = tool == activeTool,
-                        onClick = { ui.onMarkupTool(tool) },
-                        modifier = mod,
-                        icon = markupToolIcon(tool),
-                    )
+                WideGrid(3, 3) { i, mod ->
+                    when (i) {
+                        0 -> WideTile(
+                            stringResource(R.string.editor_markup_pen),
+                            selected = !redacting && ui.markupTool == MarkupTool.Pen,
+                            onClick = { ui.onMarkupTool(MarkupTool.Pen); if (redacting) ui.onTool(EditorTool.Markup) },
+                            modifier = mod,
+                            icon = EditorIcons.Pencil,
+                        )
+                        1 -> WideTile(
+                            stringResource(R.string.editor_markup_highlighter),
+                            selected = !redacting && ui.markupTool == MarkupTool.Highlighter,
+                            onClick = { ui.onMarkupTool(MarkupTool.Highlighter); if (redacting) ui.onTool(EditorTool.Markup) },
+                            modifier = mod,
+                            icon = EditorIcons.Highlighter,
+                        )
+                        else -> WideTile(
+                            stringResource(R.string.editor_redact),
+                            selected = redacting,
+                            onClick = { if (!redacting) ui.onTool(EditorTool.Redact) },
+                            modifier = mod,
+                            icon = EditorIcons.Redact,
+                        )
+                    }
                 }
             }
         } else {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (tool in MarkupTool.entries) {
-                    EditorChip(
-                        stringResource(markupToolLabel(tool)),
-                        selected = tool == activeTool,
-                        onClick = { ui.onMarkupTool(tool) },
-                        icon = markupToolIcon(tool),
-                    )
+            val modes = listOf("pen", "highlighter", "redact")
+            val active = if (redacting) "redact" else if (ui.markupTool == MarkupTool.Highlighter) "highlighter" else "pen"
+            val modeLabel: (String) -> String = {
+                when (it) {
+                    "pen" -> contextString(R.string.editor_markup_pen)
+                    "highlighter" -> contextString(R.string.editor_markup_highlighter)
+                    else -> contextString(R.string.editor_redact)
                 }
-                if (hasStrokes) {
-                    Spacer(Modifier.width(4.dp))
-                    EditorChip(stringResource(R.string.editor_markup_undo), selected = false, onClick = ui.onUndoMarkup, icon = EditorIcons.Undo)
-                    EditorChip(stringResource(R.string.editor_markup_clear), selected = false, onClick = ui.onClearMarkup, icon = EditorIcons.Delete)
+            }
+            if (Lumen.material) {
+                SegmentedRow(modes, active, modeLabel, onSelect = { picked ->
+                    when (picked) {
+                        "pen" -> { ui.onMarkupTool(MarkupTool.Pen); if (redacting) ui.onTool(EditorTool.Markup) }
+                        "highlighter" -> { ui.onMarkupTool(MarkupTool.Highlighter); if (redacting) ui.onTool(EditorTool.Markup) }
+                        else -> if (!redacting) ui.onTool(EditorTool.Redact)
+                    }
+                })
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (tool in MarkupTool.entries) {
+                        EditorChip(
+                            stringResource(markupToolLabel(tool)),
+                            selected = !redacting && tool == ui.markupTool,
+                            onClick = { ui.onMarkupTool(tool); if (redacting) ui.onTool(EditorTool.Markup) },
+                            icon = markupToolIcon(tool),
+                        )
+                    }
+                    EditorChip(
+                        stringResource(R.string.editor_redact),
+                        selected = redacting,
+                        onClick = { if (!redacting) ui.onTool(EditorTool.Redact) },
+                        icon = EditorIcons.Redact,
+                    )
                 }
             }
         }
 
-        if (usesColor) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (argb in MarkupStroke.PresetColors) {
-                    val chosen = argb == ui.markupColor
-                    Box(
-                        Modifier
-                            .size(if (wide) 32.dp else 28.dp)
-                            .clip(CircleShape)
-                            .background(Color(argb))
-                            .border(
-                                width = if (chosen) 2.5.dp else 1.dp,
-                                color = if (chosen) EditorAccent else Color.White.copy(alpha = 0.3f),
-                                shape = CircleShape,
-                            )
-                            .pressable({ ui.onMarkupColor(argb) }, shape = CircleShape),
-                    )
-                }
+        if (redacting) {
+            if (wide) WideRedactPanel(ui) else RedactPanel(ui)
+            return@Column
+        }
+
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (argb in MarkupStroke.PresetColors) {
+                val chosen = argb == ui.markupColor
+                Box(
+                    Modifier
+                        .size(if (wide) 32.dp else 28.dp)
+                        .clip(CircleShape)
+                        .background(Color(argb))
+                        .border(
+                            width = if (chosen) 2.5.dp else 1.dp,
+                            color = if (chosen) EditorAccent else Color.White.copy(alpha = 0.3f),
+                            shape = CircleShape,
+                        )
+                        .pressable({ ui.onMarkupColor(argb) }, shape = CircleShape),
+                )
             }
         }
 
@@ -146,11 +181,19 @@ internal fun MarkupPanel(ui: EditorUi, wide: Boolean = false) {
             )
         }
 
-        if (wide && hasStrokes) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                WideButton(stringResource(R.string.editor_markup_undo), EditorIcons.Undo, ui.onUndoMarkup, Modifier.weight(1f), compact = true)
-                WideButton(stringResource(R.string.editor_markup_clear), EditorIcons.Delete, ui.onClearMarkup, Modifier.weight(1f), compact = true)
+        if (hasStrokes) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                if (wide) {
+                    WideButton(stringResource(R.string.editor_markup_undo), EditorIcons.Undo, ui.onUndoMarkup, Modifier.weight(1f), compact = true)
+                    WideButton(stringResource(R.string.editor_markup_clear), EditorIcons.Delete, ui.onClearMarkup, Modifier.weight(1f), compact = true)
+                } else {
+                    EditorChip(stringResource(R.string.editor_markup_undo), selected = false, onClick = ui.onUndoMarkup, icon = EditorIcons.Undo)
+                    EditorChip(stringResource(R.string.editor_markup_clear), selected = false, onClick = ui.onClearMarkup, icon = EditorIcons.Delete)
+                }
             }
         }
     }
 }
+
+@Composable
+private fun contextString(@StringRes id: Int): String = stringResource(id)
