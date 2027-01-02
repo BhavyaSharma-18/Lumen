@@ -907,15 +907,31 @@ void main() {
         s = clamp(s + n * uGrain.x * 0.2 * mid, 0.0, 1.0);
     }
 
-    // Inset border painted inside the cropped box edge (up to 10% of the shorter side).
+    // Inset border painted inside the active shape edge (up to 10% of the shorter side).
+    // Uses the exact signed distance of the active outline (Rectangle, Circle, RoundedSquare, or Fit)
+    // with a smooth 1px transition so curved and straight edges stay razor-sharp with no stray pixels.
     if (uBorder > 0.0) {
-        float bw = uBorder * min(uBox.z, uBox.w) * 0.1;
-        float dx = min(p.x - uBox.x, (uBox.x + uBox.z) - p.x);
-        float dy = min(p.y - uBox.y, (uBox.y + uBox.w) - p.y);
-        float distEdge = min(dx, dy);
-        if (distEdge <= bw) {
-            float ba = clamp(bw - distEdge + 0.5, 0.0, 1.0) * uBorderColor.a;
+        float bw = max(1.0, floor(uBorder * min(uBox.z, uBox.w) * 0.1 + 0.5));
+        float distEdge;
+        vec2 halfBox = uBox.zw * 0.5;
+        vec2 rel = p - (uBox.xy + halfBox);
+        if (uCropOutline == 1) {
+            vec2 dn = rel / max(halfBox, vec2(1.0));
+            distEdge = (1.0 - length(dn)) * min(halfBox.x, halfBox.y);
+        } else if (uCropOutline == 2 || uCorner > 0.0) {
+            float r = uCropOutline == 2 ? min(uBox.z, uBox.w) * 0.2 : uCorner;
+            vec2 q = abs(rel) - (halfBox - vec2(r));
+            float sdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+            distEdge = -sdf;
+        } else {
+            float dx = halfBox.x - abs(rel.x);
+            float dy = halfBox.y - abs(rel.y);
+            distEdge = min(dx, dy);
+        }
+        float ba = smoothstep(bw + 0.5, bw - 0.5, distEdge) * uBorderColor.a;
+        if (ba > 0.0) {
             s = mix(s, uBorderColor.rgb, ba);
+            a = mix(a, 1.0, ba);
         }
     }
 

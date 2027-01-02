@@ -222,6 +222,8 @@ fun PhotoEditorScreen(
     var redactFound by remember { mutableStateOf<RedactFound?>(null) }
     var faceFill by remember { mutableStateOf(com.subhashh.lumen.data.edit.Redaction.Fill.Pixelate) }
     var redactStrength by remember { mutableStateOf(com.subhashh.lumen.data.edit.Redaction.DefaultStrength) }
+    var redactBrush by rememberSaveable { mutableStateOf(false) }
+    var redactBrushSize by rememberSaveable { mutableStateOf(0.45f) }
     LaunchedEffect(tool == EditorTool.Redact, opening) {
         val start = opening ?: return@LaunchedEffect
         if (tool != EditorTool.Redact || redactFound != null) return@LaunchedEffect
@@ -429,6 +431,10 @@ fun PhotoEditorScreen(
             onFaceFill = { faceFill = it },
             redactStrength = redactStrength,
             onRedactStrength = { redactStrength = it },
+            redactBrush = redactBrush,
+            redactBrushSize = redactBrushSize,
+            onRedactBrush = { redactBrush = it },
+            onRedactBrushSize = { redactBrushSize = it.coerceIn(0f, 1f) },
             selectedText = selectedText,
             onSelectText = { selectedText = it },
             onAddText = { font: com.subhashh.lumen.data.edit.TextFont? ->
@@ -617,6 +623,12 @@ fun PhotoEditorScreen(
                     redactionAt(edit, found, x, y)?.let { change(toggled(edit, it, faceFill, redactStrength), false) }
                 },
                 onRedactBox = { box -> change(edit.copy(redactions = (edit.redactions + box.copy(fill = faceFill, strength = redactStrength)).take(com.subhashh.lumen.data.edit.Redaction.Max)), false) },
+                redactBrush = redactBrush,
+                redactBrushSize = redactBrushSize,
+                onRedactBrushDabs = { dabs ->
+                    val styled = dabs.map { it.copy(fill = faceFill, strength = redactStrength) }
+                    change(edit.copy(redactions = (edit.redactions + styled).take(com.subhashh.lumen.data.edit.Redaction.Max)), false)
+                },
                 textTool = tool == EditorTool.Text,
                 selectedText = if (tool == EditorTool.Text) selectedText else null,
                 hiddenText = typing?.index,
@@ -710,6 +722,9 @@ private fun EditPreview(
     /** A tap under Redact, at the upright photo's fractions. */
     onRedactTap: (Float, Float) -> Unit = { _, _ -> },
     onRedactBox: (com.subhashh.lumen.data.edit.Redaction) -> Unit = {},
+    redactBrush: Boolean = false,
+    redactBrushSize: Float = 0.45f,
+    onRedactBrushDabs: (List<com.subhashh.lumen.data.edit.Redaction>) -> Unit = {},
     /** Text is open: a tap chooses a text (or edits the chosen one); a drag moves it, two fingers size and turn it. */
     textTool: Boolean = false,
     selectedText: Int? = null,
@@ -726,6 +741,10 @@ private fun EditPreview(
     // Holding the photo (outside Crop) shows the original until the finger lifts.
     var comparing by remember { mutableStateOf(false) }
     var activeStroke by remember { mutableStateOf<com.subhashh.lumen.data.edit.MarkupStroke?>(null) }
+    var activeRedactStroke by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    val currentRedactBrush by rememberUpdatedState(redactBrush)
+    val currentRedactBrushSize by rememberUpdatedState(redactBrushSize)
+    val currentOnRedactBrushDabs by rememberUpdatedState(onRedactBrushDabs)
     val currentMarkupTool by rememberUpdatedState(markupTool)
     val currentMarkupColor by rememberUpdatedState(markupColor)
     val currentMarkupSize by rememberUpdatedState(markupSize)
@@ -955,11 +974,65 @@ private fun EditPreview(
                             }
                             return@awaitEachGesture
                         }
-                        // Redact: a tap covers or uncovers what's under it; a drag draws a box.
+                        // Redact: a tap covers or uncovers what's under it; a drag draws a box or paints with the brush.
                         val redactToScreen = photoToScreen[0]
                         if (currentRedactFound != null && redactToScreen != null) {
                             down.consume()
                             val toPhoto = redactToScreen.inverted()
+                            fun photo(o: Offset) = floatArrayOf(toPhoto.mapX(o.x.toDouble(), o.y.toDouble()).toFloat(), toPhoto.mapY(o.x.toDouble(), o.y.toDouble()).toFloat())
+                            if (currentRedactBrush) {
+                                val screenPoints = mutableListOf(down.position)
+                                val photoPoints = mutableListOf(photo(down.position))
+                                // Radius as a fraction of the photo's shorter side (2% to 9%).
+                                val radFrac = 0.02f + currentRedactBrushSize * 0.07f
+                                val aspect = bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)
+                                val rx = if (aspect >= 1f) radFrac / aspect else radFrac
+                                val ry = if (aspect >= 1f) radFrac else radFrac * aspect
+                                activeRedactStroke = screenPoints.toList()
+                                var moved = false
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val pos = change.position
+                                    if (!moved && (pos - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                                    val p = photo(pos)
+                                    val prev = photoPoints.last()
+                                    val dist = kotlin.math.hypot((p[0] - prev[0]) / rx.coerceAtLeast(1e-4f), (p[1] - prev[1]) / ry.coerceAtLeast(1e-4f))
+                                    if (dist >= 0.55f) {
+                                        screenPoints.add(pos)
+                                        photoPoints.add(p)
+                                        activeRedactStroke = screenPoints.toList()
+                                    }
+                                    change.consume()
+                                }
+                                activeRedactStroke = emptyList()
+                                if (!moved) {
+                                    val p = photo(down.position)
+                                    val hit = redactionAt(currentEdit, currentRedactFound!!, p[0], p[1])
+                                    if (hit != null) {
+                                        currentOnRedactTap(p[0], p[1])
+                                    } else {
+                                        currentOnRedactBrushDabs(
+                                            listOf(
+                                                com.subhashh.lumen.data.edit.Redaction.box(
+                                                    com.subhashh.lumen.data.edit.Redaction.Target.Area,
+                                                    p[0] - rx, p[1] - ry, p[0] + rx, p[1] + ry, oval = true,
+                                                ),
+                                            ),
+                                        )
+                                    }
+                                } else {
+                                    val dabs = photoPoints.map { p ->
+                                        com.subhashh.lumen.data.edit.Redaction.box(
+                                            com.subhashh.lumen.data.edit.Redaction.Target.Area,
+                                            p[0] - rx, p[1] - ry, p[0] + rx, p[1] + ry, oval = true,
+                                        )
+                                    }
+                                    currentOnRedactBrushDabs(dabs)
+                                }
+                                return@awaitEachGesture
+                            }
                             var end = down.position
                             var dragged = false
                             while (true) {
@@ -972,7 +1045,6 @@ private fun EditPreview(
                                 change.consume()
                             }
                             drawing = null
-                            fun photo(o: Offset) = floatArrayOf(toPhoto.mapX(o.x.toDouble(), o.y.toDouble()).toFloat(), toPhoto.mapY(o.x.toDouble(), o.y.toDouble()).toFloat())
                             if (dragged) {
                                 val a = photo(Offset(minOf(down.position.x, end.x), minOf(down.position.y, end.y)))
                                 val b = photo(Offset(maxOf(down.position.x, end.x), minOf(down.position.y, end.y)))
@@ -1135,6 +1207,13 @@ private fun EditPreview(
             redactFound?.takeIf { !cropping && !showOriginal }?.let { found ->
                 clipRect(box.left, box.top, box.right, box.bottom) {
                     drawRedactOutlines(found, edit, toScreen, drawing)
+                    if (activeRedactStroke.isNotEmpty()) {
+                        val radPx = (0.02f + currentRedactBrushSize * 0.07f) * min(box.width, box.height)
+                        for (pt in activeRedactStroke) {
+                            drawCircle(Color.White.copy(alpha = 0.45f), radius = radPx, center = pt)
+                            drawCircle(Color.Black.copy(alpha = 0.35f), radius = radPx, center = pt, style = Stroke(1.5.dp.toPx()))
+                        }
+                    }
                 }
             }
             // Freehand markup, then text over the saved picture's place (Fit's canvas, or the photo).

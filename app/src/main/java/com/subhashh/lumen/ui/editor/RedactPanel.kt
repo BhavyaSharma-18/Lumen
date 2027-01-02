@@ -195,8 +195,10 @@ internal fun RedactPanel(ui: EditorUi) {
                 fontSize = 14.sp,
             )
         }
-        // How faces and drawn boxes are covered (text is always a solid box).
+        // Manual draw mode (Box or Brush) + how faces and drawn areas are covered.
         ChipRow {
+            EditorChip(stringResource(R.string.editor_redact_box_mode), selected = !ui.redactBrush, icon = EditorIcons.OutlineRect, onClick = { ui.onRedactBrush(false) })
+            EditorChip(stringResource(R.string.editor_redact_brush_mode), selected = ui.redactBrush, icon = EditorIcons.Pencil, onClick = { ui.onRedactBrush(true) })
             for ((fill, label) in FaceFills) {
                 EditorChip(stringResource(label), selected = ui.faceFill == fill, icon = fillIcon(fill), onClick = {
                     ui.onFaceFill(fill)
@@ -204,6 +206,13 @@ internal fun RedactPanel(ui: EditorUi) {
                     if (restyled != ui.edit.redactions) ui.change(ui.edit.copy(redactions = restyled), false)
                 })
             }
+        }
+        if (ui.redactBrush) {
+            LabeledSlider(
+                stringResource(R.string.editor_markup_size), ui.redactBrushSize, 0f,
+                onChange = ui.onRedactBrushSize,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
         }
         // How strongly pixelation or blur hides (never below a safe minimum); a box is a box.
         if (ui.faceFill != Redaction.Fill.Solid) {
@@ -247,11 +256,24 @@ internal fun WideRedactPanel(ui: EditorUi) {
             }
         }
         WideSection(stringResource(R.string.editor_redact_cover), gap = 14.dp) {
+            WideSegments(
+                listOf(false, true),
+                ui.redactBrush,
+                { stringResource(if (it) R.string.editor_redact_brush_mode else R.string.editor_redact_box_mode) },
+                ui.onRedactBrush,
+                icon = { if (it) EditorIcons.Pencil else EditorIcons.OutlineRect },
+            )
             WideSegments(FaceFills.map { it.first }, ui.faceFill, { fill -> stringResource(FaceFills.first { it.first == fill }.second) }, { fill ->
                 ui.onFaceFill(fill)
                 val restyled = ui.edit.redactions.map { if (it.target != Redaction.Target.Text) it.copy(fill = fill) else it }
                 if (restyled != ui.edit.redactions) ui.change(ui.edit.copy(redactions = restyled), false)
             }, icon = { fillIcon(it) })
+            if (ui.redactBrush) {
+                LabeledSlider(
+                    stringResource(R.string.editor_markup_size), ui.redactBrushSize, 0f,
+                    onChange = ui.onRedactBrushSize,
+                )
+            }
             if (ui.faceFill != Redaction.Fill.Solid) {
                 LabeledSlider(
                     stringResource(R.string.editor_redact_strength), ui.redactStrength, 0f,

@@ -107,6 +107,11 @@ internal class EditorUi(
     /** How strongly pixelation and blur hide (0 to 1; the weakest is still safe). */
     val redactStrength: Float,
     val onRedactStrength: (Float) -> Unit,
+    /** Redact manual mode: false = drag a box, true = freehand brush. */
+    val redactBrush: Boolean,
+    val redactBrushSize: Float,
+    val onRedactBrush: (Boolean) -> Unit,
+    val onRedactBrushSize: (Float) -> Unit,
     /** The text chosen under Text (an index into the edit's texts), or null. */
     val selectedText: Int?,
     val onSelectText: (Int?) -> Unit,

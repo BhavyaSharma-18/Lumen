@@ -1303,6 +1303,8 @@
     <string name="editor_markup_size">Size</string>
     <string name="editor_markup_undo">Undo Stroke</string>
     <string name="editor_markup_clear">Clear</string>
+    <string name="editor_redact_box_mode">Box</string>
+    <string name="editor_redact_brush_mode">Brush</string>
     <string name="editor_save_copy">Save as Copy</string>
     <string name="editor_replace_original">Replace Original</string>
     <string name="editor_saving">Saving…</string>
